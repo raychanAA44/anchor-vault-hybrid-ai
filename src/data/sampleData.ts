@@ -13,7 +13,7 @@ export interface VaultField { k: string; v: string; secret?: boolean }
 export interface VaultItem {
   id: string;
   cat: "profile" | "service";
-  type: "身份" | "银行卡" | "邮箱" | "手机卡" | "账号与订阅" | "服务器与节点";
+  type: "身份" | "银行卡" | "邮箱" | "手机卡" | "账号与订阅" | "云服务器";
   name: string;
   mask: string;
   subtitle: string;
@@ -31,7 +31,7 @@ export interface VaultItem {
 
 export const GROUPS: Record<GroupId, string> = {
   US: "美区业务",
-  JP: "日区节点",
+  JP: "日区业务",
   ME: "个人主力",
 };
 
@@ -57,7 +57,7 @@ export const ITEMS: VaultItem[] = [
       { k: "发卡行", v: "Mercury Bank · US Debit" },
       { k: "账单邮编", v: "93035" },
     ],
-    note: "美区主卡——当前跨组绑了「个人主力」的 OpenAI，隔离告警中",
+    note: "美区主卡——当前为「个人主力」的 OpenAI 扣款，与卡的归属分组不一致，已标提醒",
   },
   {
     id: "card-9910", cat: "profile", type: "银行卡", name: "Wise Master · 9910", mask: "卡 · 9910",
@@ -87,17 +87,17 @@ export const ITEMS: VaultItem[] = [
       { k: "邮箱", v: "jinnan@demo.example" },
       { k: "恢复方式", v: "离线 TOTP 动态码" },
     ],
-    note: "日区业务隔离邮箱",
+    note: "日区业务专用邮箱",
   },
   {
     id: "sim-8821", cat: "profile", type: "手机卡", name: "T-Mobile eSIM · 8821", mask: "手机 · 8821",
-    subtitle: "实体运营商号段（非 VoIP）", code: "SM", group: "US", region: "US-CA", status: "ok", burn: 15,
+    subtitle: "本人实名手机号", code: "SM", group: "US", region: "US-CA", status: "ok", burn: 15,
     fields: [
       { k: "号码", v: "+1 (805) 555-8821" },
       { k: "运营商", v: "T-Mobile US (eSIM)" },
       { k: "套餐", v: "$15 / 月" },
     ],
-    note: "稳定接收云商与银行验证码",
+    note: "用于接收银行与云服务的通知短信",
   },
   {
     id: "svc-openai", cat: "service", type: "账号与订阅", name: "OpenAI · 主力账号", mask: "服务 · AI-01",
@@ -108,10 +108,9 @@ export const ITEMS: VaultItem[] = [
       { k: "密码", v: "Op!9xK2#mV88_prod", secret: true },
       { k: "套餐", v: "ChatGPT Plus · $20 / 月" },
       { k: "下次扣款", v: "2026-12-11" },
-      { k: "注册 IP", v: "104.28.19.44 (CA, US)" },
     ],
     apiJson: '{\n  "provider": "openai",\n  "base_url": "https://api.openai.com/v1",\n  "api_key": "sk-proj-DEMO9aK4mZ2x"\n}',
-    note: "跨组复用了美区业务的 Mercury *4829，建议换绑同组卡",
+    note: "付款卡归属与账号分组不一致，建议改绑同组卡",
   },
   {
     id: "svc-google", cat: "service", type: "账号与订阅", name: "Google AI Pro (5 TB)", mask: "服务 · G1-01",
@@ -133,22 +132,20 @@ export const ITEMS: VaultItem[] = [
       { k: "登录邮箱", v: "rayyy@demo.example" },
       { k: "密码", v: "Aws$Prod9012_East!", secret: true },
       { k: "套餐", v: "按量计费 (EC2+S3) · 约 $78 / 月" },
-      { k: "注册 IP", v: "104.28.19.44 (CA, US)" },
     ],
     apiJson: '{\n  "region": "us-east-1",\n  "access_key_id": "AKIADEMOFODNN7EXAMPLE",\n  "secret_access_key": "demoSecret/bPxRfiCYEXAMPLE"\n}',
     note: "主力生产云账号，已绑实体手机号与硬件密钥",
   },
   {
     id: "svc-oracle", cat: "service", type: "账号与订阅", name: "Oracle Cloud · Tokyo", mask: "服务 · CL-02",
-    subtitle: "ap-tokyo-1 · 申诉跟进中", code: "OC", group: "JP", region: "JP-TYO", status: "warn", burn: 18,
+    subtitle: "ap-tokyo-1 · 材料补充中", code: "OC", group: "JP", region: "JP-TYO", status: "warn", burn: 18,
     paysWith: "card-9910", loginEmail: "mail-jp",
     fields: [
       { k: "登录邮箱", v: "jinnan@demo.example" },
       { k: "密码", v: "Orc!Tokyo_Arm882", secret: true },
       { k: "套餐", v: "Pay As You Go · $18 / 月" },
-      { k: "注册 IP", v: "103.144.22.19 (Tokyo, JP)" },
     ],
-    note: "扣款验证后触发地区风控，申诉单 #OC-9941 跟进中",
+    note: "扣款验证需补充账单材料，工单 #OC-9941 跟进中",
   },
   {
     id: "svc-cf", cat: "service", type: "账号与订阅", name: "Cloudflare · Prod", mask: "服务 · CL-03",
@@ -163,14 +160,14 @@ export const ITEMS: VaultItem[] = [
     note: "纯邮箱 + TOTP 注册，无需绑卡",
   },
   {
-    id: "node-jp", cat: "service", type: "服务器与节点", name: "东京家宽出口 · JP-02", mask: "节点 · JP-01",
-    subtitle: "103.144.22.19:10808 · SOCKS5", code: "PX", group: "JP", region: "JP-TYO", status: "warn", burn: 25,
+    id: "node-jp", cat: "service", type: "云服务器", name: "东京云服务器 · JP-02", mask: "主机 · JP-01",
+    subtitle: "VPS · Tokyo 区域", code: "VP", group: "JP", region: "JP-TYO", status: "warn", burn: 25,
     fields: [
-      { k: "地址", v: "socks5://jp_res_02:••••@103.144.22.19:10808" },
-      { k: "协议", v: "SOCKS5 / TLS" },
+      { k: "管理地址", v: "https://console.demo.example/jp-02" },
+      { k: "管理方式", v: "SSH 密钥登录" },
       { k: "到期", v: "11 天后 · 续费 $25/月" },
     ],
-    note: "专供日区节点与 Oracle 申诉环境，严禁跨组混用",
+    note: "日区业务自用云主机，运行内部工具与备份任务",
   },
 ];
 
@@ -191,13 +188,13 @@ export interface PlatformPreset {
 }
 
 export const PLATFORMS: PlatformPreset[] = [
-  { name: "Oracle Cloud", type: "云服务", region: "JP", policy: "强风控：需实体信用卡/商业借记卡，避免预付卡与 VoIP；注册 IP 地区须与账单地址一致。" },
-  { name: "OpenAI", type: "AI 服务", region: "US", policy: "区分 Plus 消费订阅与 API 预付费组织；建议纯净住宅 IP，避免多账号共用同一扣款卡。" },
+  { name: "Oracle Cloud", type: "云服务", region: "JP", policy: "需使用本人名下银行卡完成扣款验证，账单地址须与银行记录一致；资料不齐会进入人工审核。" },
+  { name: "OpenAI", type: "AI 服务", region: "US", policy: "区分 Plus 消费订阅与 API 预付费组织两套计费；保持账号资料与付款资料归属一致，便于对账。" },
   { name: "Google One", type: "订阅服务", region: "US", policy: "付款资料地区跟随首次支付地区锁定，跨区消费可能导致商店区域切换。" },
-  { name: "AWS", type: "云服务", region: "US", policy: "建议绑定实体运营商手机号接收验证，并尽快配置硬件密钥。" },
-  { name: "Stripe", type: "金融支付", region: "US", policy: "严禁频繁跨国切换登录 IP；银行卡发行国与账单州需一致。" },
+  { name: "AWS", type: "云服务", region: "US", policy: "建议绑定本人手机号完成验证，并尽快配置硬件密钥。" },
+  { name: "Stripe", type: "金融支付", region: "US", policy: "保持登录地区稳定有助于账户安全审核；银行卡发行国与账单州需一致。" },
   { name: "Cloudflare", type: "云服务", region: "US", policy: "支持纯邮箱 + TOTP 注册，无需强制绑卡即可使用免费层。" },
-  { name: "Claude", type: "AI 服务", region: "US", policy: "对非支持地区 IP 与虚拟手机号拦截严格，建议配合纯净出口与实体 eSIM。" },
+  { name: "Claude", type: "AI 服务", region: "US", policy: "仅在支持地区提供服务；注册需使用本人手机号，并保持账号地区与付款资料一致。" },
 ];
 
 export interface CollisionReport {
@@ -213,10 +210,10 @@ export function checkCollision(items: VaultItem[], platform: PlatformPreset, ema
   const card = itemById(items, cardId);
   const platformAccounts = services(items).filter((s) => s.name.startsWith(platform.name.split(" ")[0])).length;
   const warnings: string[] = [];
-  if (platformAccounts > 0) warnings.push(`该平台已有 ${platformAccounts} 个账号在册，同平台多开需谨慎`);
-  if (card && servicesPaidBy(items, cardId).length >= 3) warnings.push(`卡 ${card.name} 已为 ${servicesPaidBy(items, cardId).length} 个服务扣款，接近平台「一卡多号」风控线`);
+  if (platformAccounts > 0) warnings.push(`该平台已有 ${platformAccounts} 个账号在册，新增前请确认不是重复订阅`);
+  if (card && servicesPaidBy(items, cardId).length >= 3) warnings.push(`卡 ${card.name} 已为 ${servicesPaidBy(items, cardId).length} 个服务扣款，账单较多，注意归属与对账`);
   if (email && servicesUsingEmail(items, emailId).length >= 3) warnings.push(`邮箱 ${email.name} 已注册 ${servicesUsingEmail(items, emailId).length} 个服务，权重过高`);
-  if (card && card.group !== platform.region) warnings.push(`隔离冲突：所选卡属于「${GROUPS[card.group]}」，平台建议地区为「${GROUPS[platform.region]}」，跨组串用正是总览里标红的那类问题`);
+  if (card && card.group !== platform.region) warnings.push(`归属提醒：所选卡属于「${GROUPS[card.group]}」，平台建议地区为「${GROUPS[platform.region]}」，归属不一致正是总览里标红的那类问题`);
   if (email && email.group !== platform.region && email.group !== "ME") warnings.push(`邮箱属于「${GROUPS[email.group]}」，与平台地区「${GROUPS[platform.region]}」不一致`);
   return {
     platformAccounts,
@@ -227,8 +224,8 @@ export function checkCollision(items: VaultItem[], platform: PlatformPreset, ema
 }
 
 export const SAMPLE_POLICY_TEXT = `Demo Platform Terms of Service (fictional sample, abridged for the demo).
-Section 4.2: Demo Platform may suspend accounts that register more than three
-accounts per payment instrument. Section 7.1: API keys issued to a workspace
+Section 4.2: Demo Platform may suspend accounts whose billing details do
+not match the payment instrument on file. Section 7.1: API keys issued to a workspace
 must be rotated every 90 days. Section 9.4: Users must provide a billing
 postal code that matches the issuing bank's records. Section 11.2: In case of
 a policy dispute, users may appeal in writing within 30 days of suspension.
