@@ -1,0 +1,10 @@
+import { initializeApp } from "firebase/app";
+import { getAI, getGenerativeModel, GoogleAIBackend, InferenceMode } from "firebase/ai";
+import { readFileSync } from "node:fs";
+const env = Object.fromEntries(readFileSync(".env.local","utf8").split("\n").filter(Boolean).map(l=>l.split("=")).map(([k,...v])=>[k,v.join("=")]));
+const app = initializeApp({ apiKey: env.VITE_FIREBASE_API_KEY, authDomain: env.VITE_FIREBASE_AUTH_DOMAIN, projectId: env.VITE_FIREBASE_PROJECT_ID, appId: env.VITE_FIREBASE_APP_ID, messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID, storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET });
+const ai = getAI(app, { backend: new GoogleAIBackend() });
+const model = getGenerativeModel(ai, { mode: InferenceMode.ONLY_IN_CLOUD, inCloudParams: { model: "gemini-2.5-flash-lite" } });
+const res = await model.generateContent("Reply with exactly: CLOUD_OK");
+console.log("answer:", res.response.text());
+console.log("inferenceSource:", res.response.inferenceSource ?? "(not reported)");
