@@ -16,11 +16,24 @@ for #BuildHybridAI we built its mobile assistant the way the product demands:
 hybrid inference with a hard local redaction gate.
 
 ## What it does
-- **Vault at a glance:** read-only overview of accounts, bank cards, identities
-  and API keys (fictional demo data), in the product's ink-gold design language.
-- **Registration desk:** before you register on a new platform, it computes
-  collision counts from your local data (same platform / same category) and
-  generates a registration sheet — no more reusing the wrong email or card.
+- **A working vault:** full CRUD over a local store persisted in the browser —
+  create, edit and delete accounts, cards, identities, emails and nodes with a
+  field-level editor; overview with frequent items, identity strip and a card
+  deck that resonates with the services each card pays for.
+- **Registration desk that writes back:** before you register on a new
+  platform, it computes collision counts from your live data (same-platform
+  accounts, card load, email load, cross-group isolation warnings) and
+  generates a registration sheet with a reproducible derived password — then
+  commits the new account into the vault in one click.
+- **Mail Hub & relationship graph:** mailboxes act as the registration hub —
+  verification, billing and security mail grouped per mailbox, the services
+  bound to each address, and one-click "draft a registration from this email".
+  A canvas graph draws the live relations (gold = pays-with, grey =
+  login-email, red = cross-group misuse).
+- **Bilingual UI + privacy touches:** Chinese/English interface toggle,
+  privacy-mask mode (⌘.), press-and-hold reveal for secret fields, and a local
+  command console (`/audit` isolation audit, `show`, simulated OTP) whose
+  output is always masked.
 - **Hybrid AI assistant:** short questions are answered by **Gemini Nano
   on-device** via Firebase AI Logic (`PREFER_ON_DEVICE`); long policy documents
   are automatically routed to **cloud Gemini** (`ONLY_IN_CLOUD`). Every prompt
