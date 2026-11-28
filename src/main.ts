@@ -1,7 +1,7 @@
 import "./style.css";
 import {
   GROUPS, PLATFORMS, SAMPLE_POLICY_TEXT,
-  itemById, cards, emails, services, servicesPaidBy, servicesUsingEmail, checkCollision,
+  itemById, cards, emails, services, servicesPaidBy, servicesUsingEmail, checkCollision, ownershipIssueCount,
   type VaultItem,
 } from "./data/sampleData";
 import {
@@ -115,7 +115,7 @@ function renderOverview() {
   stage.innerHTML = `
   <div class="ov">
     <section class="pane">
-      <div class="h-row"><span class="h-title">${"Quick Access"}</span><span class="h-meta">Sorted by monthly burn and use frequency · hover the card deck to focus a row</span></div>
+      <div class="h-row"><span class="h-title">${"Quick Access"}</span><span class="h-meta">Sorted by monthly burn · hover the card deck to focus a row</span></div>
       <div class="ledger" id="ledger">
         ${freq.map((a) => `
           <div class="row" data-card="${a.paysWith ?? ""}" data-goto="${a.id}">
@@ -184,7 +184,7 @@ function renderVault() {
   const list = DB.filter((i) => state.vaType === "All" || i.type === state.vaType);
   const sel = itemById(DB, state.selId) ?? list[0] ?? DB[0];
   const totalBurn = DB.reduce((s, a) => s + a.burn, 0);
-  const errN = DB.filter((i) => i.status === "err").length;
+  const errN = ownershipIssueCount(DB);
   stage.innerHTML = `
   <div class="va">
     <aside class="va-col alt">
@@ -712,15 +712,15 @@ function execCmd(raw: string) {
   const lower = q.toLowerCase();
   if (lower.startsWith("/audit")) {
     lines.push(`AUDIT  ownership consistency check · ${DB.length} items`);
-    let issues = 0;
     for (const s of services(DB)) {
       const card = s.paysWith ? itemById(DB, s.paysWith) : undefined;
-      if (card && card.group !== s.group) { lines.push(`✗ Ownership mismatch: ${s.name} pays with ${card.name} (${GROUPS[card.group]} ≠ ${GROUPS[s.group]})`); issues++; }
+      if (card && card.group !== s.group) { lines.push(`✗ Ownership mismatch: ${s.name} pays with ${card.name} (${GROUPS[card.group]} ≠ ${GROUPS[s.group]})`); }
     }
     for (const c of cards(DB)) {
       const load = servicesPaidBy(DB, c.id).length;
-      if (load >= 3) { lines.push(`⚠ Card load: ${c.name} pays for ${load} services`); issues++; }
+      if (load >= 3) { lines.push(`⚠ Card load: ${c.name} pays for ${load} services`); }
     }
+    const issues = ownershipIssueCount(DB);
     lines.push(issues ? `SYNTH  ${issues} ownership issue(s) to review (see above)` : "SYNTH  no ownership issues found");
   } else if (lower.startsWith("show ")) {
     const kw = q.slice(5).trim().toLowerCase();
@@ -829,3 +829,11 @@ renderChrome();
 render();
 renderDrawer();
 renderConsole();
+
+/* PWA: register the service worker (production builds only) so the app is
+ * genuinely installable and repeat visits work offline. */
+if ("serviceWorker" in navigator && import.meta.env.PROD) {
+  window.addEventListener("load", () => {
+    void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`).catch(() => undefined);
+  });
+}
