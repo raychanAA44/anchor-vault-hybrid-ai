@@ -301,3 +301,19 @@ label.fl { display: block; font-size: 11.5px; color: var(--t-3); margin: 10px 0 
 .fr-row .fr-v { flex: 1; }
 .fr-lab { font-size: 11px; color: var(--t-3); display: flex; gap: 3px; align-items: center; white-space: nowrap; }
 .fr-lab input { width: auto; }
+
+/* ---- IDE console (Stage 3) ---- */
+#console { border-top: 1px solid var(--l-1); background: var(--bg-1); }
+.ide-bar { display: flex; align-items: center; gap: 14px; padding: 5px 16px; }
+.ide-tabs { display: flex; gap: 4px; margin-right: auto; }
+.ide-tab { font-size: 11.5px; padding: 3px 10px; border: 1px solid transparent; background: none; color: var(--t-3); cursor: pointer; border-radius: 3px; }
+.ide-tab.on { color: var(--v-gold); border-color: var(--l-g); }
+.tag-g { background: var(--v-gold); color: #171410; border-radius: 8px; padding: 0 6px; font-size: 10px; }
+.ide-body { padding: 8px 16px 12px; border-top: 1px dashed var(--l-1); }
+.prompt-line { display: flex; align-items: center; gap: 8px; }
+.prompt-in { flex: 1; background: var(--bg-2); }
+.trace-pane { margin-top: 8px; display: flex; flex-direction: column; gap: 3px; }
+.trace-l { font-size: 11.5px; color: var(--t-2); white-space: pre-wrap; word-break: break-all; }
+.pend-row { display: flex; gap: 8px; align-items: center; font-size: 12.5px; padding: 4px 0; cursor: pointer; }
+.pend-row input { width: auto; }
+.hold { cursor: pointer; user-select: none; }
