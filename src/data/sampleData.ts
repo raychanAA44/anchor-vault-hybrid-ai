@@ -176,6 +176,19 @@ export const cards = (items: VaultItem[]) => items.filter((i) => i.type === "Ban
 export const emails = (items: VaultItem[]) => items.filter((i) => i.type === "Email");
 export const services = (items: VaultItem[]) => items.filter((i) => i.cat === "service");
 export const servicesPaidBy = (items: VaultItem[], cardId: string) => services(items).filter((s) => s.paysWith === cardId);
+
+/** Single source of truth for the ownership-issue count shown in the Vault
+ *  header and reported by the console /audit SYNTH line: cross-group payment
+ *  mismatches + cards paying for 3 or more services. */
+export function ownershipIssueCount(items: VaultItem[]): number {
+  let n = 0;
+  for (const s of services(items)) {
+    const c = s.paysWith ? itemById(items, s.paysWith) : undefined;
+    if (c && c.group !== s.group) n++;
+  }
+  for (const c of cards(items)) if (servicesPaidBy(items, c.id).length >= 3) n++;
+  return n;
+}
 export const servicesUsingEmail = (items: VaultItem[], emailId: string) => services(items).filter((s) => s.loginEmail === emailId);
 
 /* ---------------- Registration desk ---------------- */
