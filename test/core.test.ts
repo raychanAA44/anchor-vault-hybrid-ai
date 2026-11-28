@@ -46,7 +46,7 @@ test("genPassword: derived is reproducible, random differs", () => {
 test("collision counts react to store changes", () => {
   const items = seedItems();
   const before = checkCollision(items, PLATFORMS[1], "mail-ray", "card-4829");
-  const grown = addItem(items, { ...items.find((i) => i.id === "svc-openai")!, id: "svc-openai-2", name: "OpenAI · 二号" });
+  const grown = addItem(items, { ...items.find((i) => i.id === "svc-openai")!, id: "svc-openai-2", name: "OpenAI · Second" });
   const after = checkCollision(grown, PLATFORMS[1], "mail-ray", "card-4829");
   assert.equal(after.platformAccounts, before.platformAccounts + 1);
 });
