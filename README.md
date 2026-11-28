@@ -8,13 +8,23 @@ credential vault) built for **#BuildHybridAI 2026** (Google / Devpost).
 
 ## What this slice demonstrates
 
-1. **Vault at a glance** — read-only overview cards (account / bank card /
-   identity / API key) in the Anchor Vault ink-gold design language
-   (SSOT colour tokens: `#0C0B0A` canvas, `#CAA862` champagne gold, zero gradients).
-2. **Registration desk** — pick a platform, see live collision counts computed
-   from the local registration data (same-platform / same-category), then
-   generate a registration sheet from candidate assets.
-3. **Hybrid AI assistant (the core)** — powered by **Firebase AI Logic**:
+1. **A working vault, not a mockup** — items live in a local store persisted
+   to `localStorage` (`src/lib/store.ts`): full create / edit / delete with a
+   field-level editor, plus one-click reset to the fictional seed data. The
+   overview shows frequent items, an identity strip and a card deck whose
+   hover resonates with the services each card pays for.
+2. **Registration desk that writes back** — pick a platform, see live
+   collision counts computed from the current store (same-platform accounts,
+   card load, email load, cross-group isolation warnings), generate a
+   registration sheet (with a reproducible platform-derived password), and
+   commit the new account straight into the vault — collision counts update
+   immediately.
+3. **Mail Hub & relationship graph** — mailboxes are the registration hub:
+   verification / billing / security mail is grouped per mailbox, shows the
+   services bound to it, and can draft a registration in one click. The graph
+   view draws the live item relations (gold = pays-with, grey = login-email,
+   red = cross-group misuse) on a canvas.
+4. **Hybrid AI assistant (the core)** — powered by **Firebase AI Logic**:
    - Short questions run with `InferenceMode.PREFER_ON_DEVICE` — **Gemini Nano**
      on-device via the Chrome Prompt API, with seamless cloud fallback.
    - Long policy documents are routed by a pure, unit-tested routing function
