@@ -274,7 +274,7 @@ function renderDrawer() {
    When availability() is "downloadable", an explicit create() from a user
    gesture triggers the model download; afterwards PREFER_ON_DEVICE calls
    can actually answer on-device instead of silently falling back. */
-interface NanoMonitor extends EventTarget { addEventListener(t: "downloadprogress", f: (e: { loaded: number }) => void): void }
+interface NanoMonitor { addEventListener(t: string, f: (e: { loaded: number }) => void): void }
 interface NanoModel {
   availability(): Promise<string>;
   create(opts?: { monitor?: (m: NanoMonitor) => void }): Promise<{ destroy(): void }>;
