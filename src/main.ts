@@ -14,22 +14,21 @@ import { askAssistant, askOnDeviceOnly, isAiConfigured } from "./lib/ai";
 const esc = (s: string) => s.replace(/</g, "&lt;");
 let DB = loadItems();
 function commit(next: VaultItem[]) { DB = next; saveItems(DB); }
-const L = (zh: string, en: string) => (state.lang === "en" ? en : zh);
+const L = (_zh: string, en: string) => en;
 const state = {
   view: "ov" as "ov" | "va" | "reg" | "mail" | "graph",
   mailBox: "all",
   mailSel: "m-1",
-  lang: "zh" as "zh" | "en",
   consoleOpen: false,
   consoleTab: "cmd" as "cmd" | "pending",
   trace: [] as string[],
   pending: [
-    { id: "p-1", text: "轮换 AWS AK/SK（已超 90 天策略）", checked: false },
-    { id: "p-2", text: "Oracle 工单 #OC-9941 补充账单材料", checked: false },
-    { id: "p-3", text: "Mercury *4829 付款归属调整至同组卡", checked: false },
+    { id: "p-1", text: "Rotate AWS AK/SK (past the 90-day policy)", checked: false },
+    { id: "p-2", text: "Oracle ticket #OC-9941: add billing documents", checked: false },
+    { id: "p-3", text: "Mercury *4829: move payment to a same-group card", checked: false },
   ],
   mask: false,
-  vaType: "全部",
+  vaType: "All",
   selId: "svc-openai",
   regPlatform: 0,
   regEmail: "mail-ray",
@@ -45,25 +44,24 @@ app.innerHTML = `
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 3H17L20 6V21H4V3Z" stroke="var(--v-gold)" stroke-width="1.5"/><circle cx="12" cy="12" r="2.6" stroke="var(--t-1)" stroke-width="1.3"/></svg>
     <span>Anchor Vault</span>
     <nav class="nav">
-      <button class="nav-b" data-view="ov">${"总览"}</button>
-      <button class="nav-b" data-view="va">资产库</button>
-      <button class="nav-b" data-view="reg">注册台</button>
-      <button class="nav-b" data-view="mail">邮箱</button>
-      <button class="nav-b" data-view="graph">图谱</button>
+      <button class="nav-b" data-view="ov">${"Overview"}</button>
+      <button class="nav-b" data-view="va">Vault</button>
+      <button class="nav-b" data-view="reg">Register</button>
+      <button class="nav-b" data-view="mail">Email</button>
+      <button class="nav-b" data-view="graph">Graph</button>
     </nav>
   </div>
   <div class="top-r">
     <span class="small" id="fb-state"></span>
-    <button class="lnk" id="btn-lang">EN</button>
-    <button class="lnk" id="btn-mask">防窥 ⌘.</button>
-    <button class="lnk gold" id="btn-assistant">✦ 助手</button>
+    <button class="lnk" id="btn-mask">Mask ⌘.</button>
+    <button class="lnk gold" id="btn-assistant">✦ Assistant</button>
   </div>
 </header>
 <main id="stage"></main>
 <section id="console"></section>
 <footer id="foot">
-  <span id="foot-l">参赛切片 · 全部为虚构演示数据 · 脱敏在本机完成，云端只收打码文本</span>
-  <button class="lnk" id="btn-console">控制台</button>
+  <span id="foot-l">Competition slice · all data is fictional demo data · redaction happens on-device; the cloud only receives masked text</span>
+  <button class="lnk" id="btn-console">Console</button>
   <span class="mono">HYBRID AI · BUILDHYBRIDAI 2026</span>
 </footer>
 <aside id="drawer"></aside>
@@ -82,9 +80,9 @@ function toast(msg: string) {
   (window as unknown as { _t: number })._t = window.setTimeout(() => t.classList.remove("show"), 1900);
 }
 function copy(v: string, label: string) {
-  if (state.mask) return toast("防窥模式已阻止复制");
+  if (state.mask) return toast("Mask mode blocked the copy");
   void navigator.clipboard?.writeText(v).catch(() => undefined);
-  toast(`已复制 ${label}`);
+  toast(`Copied ${label}`);
 }
 const disp = (it: VaultItem) => (state.mask ? it.mask : it.name);
 const val = (f: { v: string; secret?: boolean }) => (state.mask && f.secret ? "••••••••" : f.v);
@@ -94,19 +92,19 @@ const dot = (s: string) =>
 
 /* ---------------- Chrome i18n (Stage 3) ---------------- */
 const NAV_LABELS: Record<string, [string, string]> = {
-  ov: ["总览", "Overview"], va: ["资产库", "Vault"], reg: ["注册台", "Registration"],
-  mail: ["邮箱", "Mail Hub"], graph: ["图谱", "Graph"],
+  ov: ["Overview", "Overview"], va: ["Vault", "Vault"], reg: ["Register", "Registration"],
+  mail: ["Email", "Mail Hub"], graph: ["Graph", "Graph"],
 };
 function renderChrome() {
   document.querySelectorAll<HTMLElement>(".nav-b").forEach((b) => {
     const pair = NAV_LABELS[b.dataset.view!];
     if (pair) b.textContent = L(pair[0], pair[1]);
   });
-  ($("#btn-mask") as HTMLElement).textContent = state.mask ? L("防窥已开", "Mask ON") : L("防窥 ⌘.", "Privacy ⌘.");
-  ($("#btn-lang") as HTMLElement).textContent = state.lang === "zh" ? "EN" : "中文";
-  ($("#btn-console") as HTMLElement).textContent = L("控制台", "Console");
+  ($("#btn-mask") as HTMLElement).textContent = state.mask ? "Mask ON" : "Privacy ⌘.";
+
+  ($("#btn-console") as HTMLElement).textContent = "Console";
   ($("#foot-l") as HTMLElement).textContent = L(
-    "参赛切片 · 全部为虚构演示数据 · 脱敏在本机完成，云端只收打码文本",
+    "Competition slice · all data is fictional demo data · redaction happens on-device; the cloud only receives masked text",
     "Competition slice · fictional demo data · redaction runs on-device; only masked text reaches the cloud");
 }
 
@@ -117,7 +115,7 @@ function renderOverview() {
   stage.innerHTML = `
   <div class="ov">
     <section class="pane">
-      <div class="h-row"><span class="h-title">${L("快捷访问", "Quick Access")}</span><span class="h-meta">按月支出与取用频次排序 · 悬停右侧卡包联动聚焦</span></div>
+      <div class="h-row"><span class="h-title">${"Quick Access"}</span><span class="h-meta">Sorted by monthly burn and use frequency · hover the card deck to focus a row</span></div>
       <div class="ledger" id="ledger">
         ${freq.map((a) => `
           <div class="row" data-card="${a.paysWith ?? ""}" data-goto="${a.id}">
@@ -128,24 +126,24 @@ function renderOverview() {
             </div>
             <span class="mono dim">${a.burn ? "$" + a.burn + "/m" : "—"}</span>
             <div class="r-acts">
-              ${a.fields.filter((f) => f.secret).slice(0, 1).map((f) => `<button class="act" data-copy="${esc(f.v)}" data-label="${esc(a.name)} ${f.k}">速拷${f.k}</button>`).join("")}
+              ${a.fields.filter((f) => f.secret).slice(0, 1).map((f) => `<button class="act" data-copy="${esc(f.v)}" data-label="${esc(a.name)} ${f.k}">Copy ${f.k}</button>`).join("")}
               ${a.apiJson ? `<button class="act" data-copy="${esc(a.apiJson)}" data-label="${esc(a.name)} JSON">JSON</button>` : ""}
             </div>
           </div>`).join("")}
       </div>
-      <div class="alert-line">⚠ 归属提醒：Mercury *4829（美区业务）正为「个人主力」的 OpenAI 扣款——付款归属不一致，去注册台可复现同类检查。</div>
+      <div class="alert-line">⚠ Ownership alert: Mercury *4829 (US Business) is paying for the Personal Core group's OpenAI — a payment ownership mismatch. The registration desk reproduces this check.</div>
     </section>
     <section class="pane alt">
-      <div class="h-row"><span class="h-title">${L("身份与卡包", "Identity & Cards")}</span><span class="h-meta">悬停卡面共振左栏</span></div>
+      <div class="h-row"><span class="h-title">${"Identity & Cards"}</span><span class="h-meta">Hover a card to resonate with the left column</span></div>
       <div class="id-strip">
         <div>
           <div class="mono gold-sm">PRIMARY IDENTITY // US-CA</div>
           <div class="id-name">${esc(disp(identity))}</div>
-          <div class="mono dim">${state.mask ? "•••• 已防窥" : "5056 Marlin Way, Oxnard, CA · ZIP 93035"}</div>
+          <div class="mono dim">${state.mask ? "•••• masked" : "5056 Marlin Way, Oxnard, CA · ZIP 93035"}</div>
         </div>
         <div class="r-acts">
-          <button class="act" data-copy="5056 Marlin Way, Oxnard, CA" data-label="账单地址">地址</button>
-          <button class="act" data-copy="93035" data-label="邮编 ZIP">邮编</button>
+          <button class="act" data-copy="5056 Marlin Way, Oxnard, CA" data-label="Billing Address">Address</button>
+          <button class="act" data-copy="93035" data-label="ZIP code">ZIP</button>
         </div>
       </div>
       <div class="card-deck">
@@ -156,11 +154,11 @@ function renderOverview() {
           <div class="m-card" data-deck="${c.id}">
             <div class="mc-top">
               <div><div class="mc-bank">${esc(disp(c))}</div><div class="dim">${c.subtitle}</div></div>
-              <span class="mono" style="color:${conflict ? "var(--v-err)" : "var(--v-gold)"}">${conflict ? "● 归属不一致" : GROUPS[c.group]}</span>
+              <span class="mono" style="color:${conflict ? "var(--v-err)" : "var(--v-gold)"}">${conflict ? "● ownership mismatch" : GROUPS[c.group]}</span>
             </div>
             <div class="mono mc-num">•••• •••• ${c.id === "card-4829" ? "4829" : "9910"}</div>
-            <div class="mc-bot"><span class="mono dim">为 ${load.length} 个服务扣款</span>
-            <button class="act gold" data-copy="${esc(c.fields[0].v)}" data-label="卡号">连拷卡号</button></div>
+            <div class="mc-bot"><span class="mono dim">pays for ${load.length} services</span>
+            <button class="act gold" data-copy="${esc(c.fields[0].v)}" data-label="Card Number">Copy number</button></div>
           </div>`;
         }).join("")}
       </div>
@@ -182,25 +180,25 @@ function resonate(cardId: string | null) {
 
 /* ---------------- Vault ---------------- */
 function renderVault() {
-  const types = ["全部", ...Array.from(new Set(DB.map((i) => i.type)))];
-  const list = DB.filter((i) => state.vaType === "全部" || i.type === state.vaType);
+  const types = ["All", ...Array.from(new Set(DB.map((i) => i.type)))];
+  const list = DB.filter((i) => state.vaType === "All" || i.type === state.vaType);
   const sel = itemById(DB, state.selId) ?? list[0] ?? DB[0];
   const totalBurn = DB.reduce((s, a) => s + a.burn, 0);
   const errN = DB.filter((i) => i.status === "err").length;
   stage.innerHTML = `
   <div class="va">
     <aside class="va-col alt">
-      <div class="d-p">${L("分类", "Categories")}</div>
-      ${types.map((t) => `<div class="d-c ${state.vaType === t ? "on" : ""}" data-type="${t}"><span>${t}</span><span class="mono dim">${t === "全部" ? DB.length : DB.filter((i) => i.type === t).length}</span></div>`).join("")}
-      <div class="d-p" style="margin-top:10px">${L("归属分组", "Ownership Groups")}</div>
+      <div class="d-p">${"Categories"}</div>
+      ${types.map((t) => `<div class="d-c ${state.vaType === t ? "on" : ""}" data-type="${t}"><span>${t}</span><span class="mono dim">${t === "All" ? DB.length : DB.filter((i) => i.type === t).length}</span></div>`).join("")}
+      <div class="d-p" style="margin-top:10px">${"Ownership Groups"}</div>
       ${Object.entries(GROUPS).map(([k, v]) => `<div class="d-c"><span>${v}</span><span class="mono dim">${DB.filter((i) => i.group === k).length}</span></div>`).join("")}
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">
-        <button class="primary" id="btn-new">＋ ${L("新建条目", "New Item")}</button>
-        <button class="mini" id="btn-reset">${L("恢复演示数据", "Reset Demo Data")}</button>
+        <button class="primary" id="btn-new">＋ ${"New Item"}</button>
+        <button class="mini" id="btn-reset">${"Reset Demo Data"}</button>
       </div>
     </aside>
     <section class="va-col">
-      <div class="list-head"><span class="h-title">${state.vaType}</span><span class="h-meta">${list.length} 项</span></div>
+      <div class="list-head"><span class="h-title">${state.vaType}</span><span class="h-meta">${list.length} items</span></div>
       <div class="item-scroll">
         ${list.map((a) => `
           <div class="row ${sel.id === a.id ? "cur" : ""}" data-sel="${a.id}">
@@ -215,9 +213,9 @@ function renderVault() {
     </section>
     <section class="va-col detail">
       <div class="ed-metrics">
-        <div class="ed-m"><div class="ed-m-k">条目总量</div><div class="ed-m-v">${DB.length}</div></div>
-        <div class="ed-m"><div class="ed-m-k">月度支出折算</div><div class="ed-m-v" style="color:var(--v-gold)">$${totalBurn}</div></div>
-        <div class="ed-m"><div class="ed-m-k">归属异常</div><div class="ed-m-v" style="color:var(--v-err)">0${errN}</div></div>
+        <div class="ed-m"><div class="ed-m-k">Total items</div><div class="ed-m-v">${DB.length}</div></div>
+        <div class="ed-m"><div class="ed-m-k">Monthly burn (converted)</div><div class="ed-m-v" style="color:var(--v-gold)">$${totalBurn}</div></div>
+        <div class="ed-m"><div class="ed-m-k">Ownership issues</div><div class="ed-m-v" style="color:var(--v-err)">0${errN}</div></div>
       </div>
       <div class="detail-body">
         <div class="mono gold-sm">${sel.type} // ${sel.region} · ${GROUPS[sel.group]}</div>
@@ -227,14 +225,14 @@ function renderVault() {
           <div class="field-box">
             <div class="field-k"><span>${f.k}</span>${f.secret ? '<span class="mono dim">SECRET</span>' : ""}</div>
             <div class="field-v">${f.secret && !state.mask
-              ? `<span class="mono hold" data-real="${esc(f.v)}">•••••••• <span class="dim">（按住显示）</span></span>`
-              : `<span class="mono">${esc(val(f))}</span>`}<button class="act" data-copy="${esc(f.v)}" data-label="${esc(sel.name)} ${f.k}">复制</button></div>
+              ? `<span class="mono hold" data-real="${esc(f.v)}">•••••••• <span class="dim">(hold to reveal)</span></span>`
+              : `<span class="mono">${esc(val(f))}</span>`}<button class="act" data-copy="${esc(f.v)}" data-label="${esc(sel.name)} ${f.k}">Copy</button></div>
           </div>`).join("")}
-        ${sel.apiJson ? `<div class="svc-t">API / JSON 配置</div><pre>${esc(sel.apiJson)}</pre><button class="act gold" data-copy="${esc(sel.apiJson)}" data-label="${esc(sel.name)} JSON">速拷 JSON</button>` : ""}
+        ${sel.apiJson ? `<div class="svc-t">API / JSON config</div><pre>${esc(sel.apiJson)}</pre><button class="act gold" data-copy="${esc(sel.apiJson)}" data-label="${esc(sel.name)} JSON">Copy JSON</button>` : ""}
         ${sel.note ? `<div class="note">📌 ${sel.note}</div>` : ""}
         <div style="margin-top:14px;display:flex;gap:8px">
-          <button class="mini" id="btn-edit">${L("编辑条目", "Edit")}</button>
-          <button class="mini" id="btn-del">${L("删除条目", "Delete")}</button>
+          <button class="mini" id="btn-edit">${"Edit"}</button>
+          <button class="mini" id="btn-del">${"Delete"}</button>
         </div>
       </div>
     </section>
@@ -245,7 +243,7 @@ function renderVault() {
     el.addEventListener("click", () => { state.selId = el.dataset.sel!; renderVault(); }));
   stage.querySelectorAll<HTMLElement>(".hold").forEach((el) => {
     const show = () => { el.textContent = el.dataset.real!; };
-    const hide = () => { el.innerHTML = '•••••••• <span class="dim">（按住显示）</span>'; };
+    const hide = () => { el.innerHTML = '•••••••• <span class="dim">(hold to reveal)</span>'; };
     el.addEventListener("pointerdown", show);
     el.addEventListener("pointerup", hide);
     el.addEventListener("pointerleave", hide);
@@ -254,7 +252,7 @@ function renderVault() {
   $("#btn-reset").addEventListener("click", () => {
     commit(resetItems());
     state.selId = "svc-openai";
-    toast("已恢复演示数据");
+    toast("Demo data restored");
     renderVault();
   });
   $("#btn-edit").addEventListener("click", () => openEditor(sel));
@@ -263,18 +261,18 @@ function renderVault() {
     if (b.dataset.arm) {
       commit(removeItem(DB, sel.id));
       state.selId = DB[0]?.id ?? "";
-      toast(`已删除 ${sel.name}`);
+      toast(`Deleted ${sel.name}`);
       renderVault();
     } else {
       b.dataset.arm = "1";
-      b.textContent = "再点一次确认删除";
+      b.textContent = "Click again to confirm delete";
     }
   });
   bindCommon();
 }
 
 /* ---------------- Item editor (CRUD, Stage 1) ---------------- */
-const ITEM_TYPES = ["身份", "银行卡", "邮箱", "手机卡", "账号与订阅", "云服务器"];
+const ITEM_TYPES = ["Identity", "Bank Card", "Email", "SIM Card", "Accounts", "Cloud Server"];
 let editFields: { k: string; v: string; secret: boolean }[] = [];
 
 function closeModal() {
@@ -294,15 +292,15 @@ function syncFieldsFromDom() {
 function fieldRowsHtml() {
   return editFields.map((f, i) => `
     <div class="fr-row">
-      <input class="fr-k" value="${esc(f.k)}" placeholder="字段名">
-      <input class="fr-v" value="${esc(f.v)}" placeholder="值">
-      <label class="fr-lab"><input type="checkbox" class="fr-s" ${f.secret ? "checked" : ""}> 密</label>
+      <input class="fr-k" value="${esc(f.k)}" placeholder="Field">
+      <input class="fr-v" value="${esc(f.v)}" placeholder="Value">
+      <label class="fr-lab"><input type="checkbox" class="fr-s" ${f.secret ? "checked" : ""}> secret</label>
       <button class="mini" data-fdel="${i}">✕</button>
     </div>`).join("");
 }
 function openEditor(existing?: VaultItem) {
   const it: VaultItem = existing ?? {
-    id: newItemId("item"), cat: "service", type: "账号与订阅", name: "", mask: "新条目",
+    id: newItemId("item"), cat: "service", type: "Accounts", name: "", mask: "New item",
     subtitle: "", code: "NW", group: "US", region: "US-CA", status: "ok", burn: 0, fields: [],
   };
   editFields = it.fields.map((f) => ({ k: f.k, v: f.v, secret: !!f.secret }));
@@ -310,36 +308,36 @@ function openEditor(existing?: VaultItem) {
   m.innerHTML = `
   <div class="m-back">
     <div class="m-card">
-      <div class="h-row"><span class="h-title">${existing ? "编辑条目" : "新建条目"}</span><button class="lnk" id="m-close">关闭 Esc</button></div>
-      <label class="fl">名称</label>
-      <input id="f-name" value="${esc(it.name)}" placeholder="如 OpenAI · 主力账号">
+      <div class="h-row"><span class="h-title">${existing ? "Edit item" : "New Item"}</span><button class="lnk" id="m-close">Close Esc</button></div>
+      <label class="fl">Name</label>
+      <input id="f-name" value="${esc(it.name)}" placeholder="e.g. OpenAI · Primary Account">
       <div class="m-grid">
-        <div><label class="fl">类型</label>
+        <div><label class="fl">Type</label>
           <select id="f-type">${ITEM_TYPES.map((t) => `<option ${t === it.type ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-        <div><label class="fl">归属分组</label>
+        <div><label class="fl">Ownership Group</label>
           <select id="f-group">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === it.group ? "selected" : ""}>${v}</option>`).join("")}</select></div>
-        <div><label class="fl">地区</label><input id="f-region" value="${esc(it.region)}" placeholder="US-CA"></div>
-        <div><label class="fl">状态</label>
+        <div><label class="fl">Region</label><input id="f-region" value="${esc(it.region)}" placeholder="US-CA"></div>
+        <div><label class="fl">Status</label>
           <select id="f-status">${["ok", "warn", "err"].map((s) => `<option ${s === it.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>
       </div>
-      <label class="fl">副标题</label>
-      <input id="f-sub" value="${esc(it.subtitle)}" placeholder="一句话说明">
-      <label class="fl">月支出（USD，0 = 无）</label>
+      <label class="fl">Subtitle</label>
+      <input id="f-sub" value="${esc(it.subtitle)}" placeholder="One-line summary">
+      <label class="fl">Monthly burn (USD, 0 = none)</label>
       <input id="f-burn" type="number" min="0" value="${it.burn}">
       <div id="svc-links">
-        <label class="fl">扣款卡（仅服务类）</label>
-        <select id="f-card"><option value="">— 未绑卡 —</option>${cards(DB).map((c) => `<option value="${c.id}" ${c.id === it.paysWith ? "selected" : ""}>${c.name}</option>`).join("")}</select>
-        <label class="fl">登录邮箱（仅服务类）</label>
-        <select id="f-email"><option value="">— 未绑定 —</option>${emails(DB).map((e) => `<option value="${e.id}" ${e.id === it.loginEmail ? "selected" : ""}>${e.name}</option>`).join("")}</select>
+        <label class="fl">Payment Card (services only)</label>
+        <select id="f-card"><option value="">— no card —</option>${cards(DB).map((c) => `<option value="${c.id}" ${c.id === it.paysWith ? "selected" : ""}>${c.name}</option>`).join("")}</select>
+        <label class="fl">Login Email (services only)</label>
+        <select id="f-email"><option value="">— none —</option>${emails(DB).map((e) => `<option value="${e.id}" ${e.id === it.loginEmail ? "selected" : ""}>${e.name}</option>`).join("")}</select>
       </div>
-      <label class="fl">字段（卡号、密码、套餐…）</label>
+      <label class="fl">Fields (Card Number, Password, Plan…)</label>
       <div id="f-rows">${fieldRowsHtml()}</div>
-      <button class="mini" id="f-add">＋ 添加字段</button>
-      <label class="fl">备注</label>
-      <input id="f-note" value="${esc(it.note ?? "")}" placeholder="可选">
+      <button class="mini" id="f-add">+ Add field</button>
+      <label class="fl">Note</label>
+      <input id="f-note" value="${esc(it.note ?? "")}" placeholder="optional">
       <div style="margin-top:16px;display:flex;gap:8px">
-        <button class="primary" id="m-save">保存到资产库（本地持久化）</button>
-        <button class="mini" id="m-cancel">取消</button>
+        <button class="primary" id="m-save">Save to Vault (persisted locally)</button>
+        <button class="mini" id="m-cancel">Cancel</button>
       </div>
     </div>
   </div>`;
@@ -354,8 +352,8 @@ function openEditor(existing?: VaultItem) {
   $("#m-save").addEventListener("click", () => {
     syncFieldsFromDom();
     const type = ($("#f-type") as HTMLSelectElement).value as VaultItem["type"];
-    const isSvc = type === "账号与订阅" || type === "云服务器";
-    const name = ($("#f-name") as HTMLInputElement).value.trim() || "未命名条目";
+    const isSvc = type === "Accounts" || type === "Cloud Server";
+    const name = ($("#f-name") as HTMLInputElement).value.trim() || "Untitled item";
     const out: VaultItem = {
       ...it,
       name,
@@ -380,7 +378,7 @@ function openEditor(existing?: VaultItem) {
     commit(existing ? updateItem(DB, out) : addItem(DB, out));
     state.selId = out.id;
     closeModal();
-    toast(existing ? "已保存修改" : "新条目已存入资产库");
+    toast(existing ? "Changes saved" : "New item saved to the vault");
     renderVault();
   });
 }
@@ -392,26 +390,26 @@ function renderRegister() {
   stage.innerHTML = `
   <div class="reg">
     <section class="pane">
-      <div class="h-row"><span class="h-title">${L("新建与注册引导", "New Registration")}</span><span class="h-meta">平台政策为预置知识 · 碰撞数全部由本地数据实时算出</span></div>
-      <label class="fl">目标平台</label>
+      <div class="h-row"><span class="h-title">${"New Registration"}</span><span class="h-meta">Platform policies are built-in knowledge · collision counts are computed live from local data</span></div>
+      <label class="fl">Target platform</label>
       <select id="reg-platform">${PLATFORMS.map((x, i) => `<option value="${i}" ${i === state.regPlatform ? "selected" : ""}>${x.name} · ${x.type}</option>`).join("")}</select>
-      <div class="policy">平台规则（预置）：${p.policy}</div>
-      <label class="fl">注册邮箱</label>
+      <div class="policy">Platform rules (built-in): ${p.policy}</div>
+      <label class="fl">Registration Email</label>
       <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name}（${GROUPS[e.group]}）</option>`).join("")}</select>
-      <label class="fl">扣款卡</label>
+      <label class="fl">Payment Card</label>
       <select id="reg-card">${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name}（${GROUPS[c.group]}）</option>`).join("")}</select>
-      <button class="primary" id="gen-sheet">${L("生成注册单", "Generate Sheet")}</button>
+      <button class="primary" id="gen-sheet">${"Generate Sheet"}</button>
     </section>
     <section class="pane alt">
-      <div class="h-row"><span class="h-title">${L("碰撞检查", "Collision Check")}</span><span class="h-meta">实时计算 · 非写死数字</span></div>
+      <div class="h-row"><span class="h-title">${"Collision Check"}</span><span class="h-meta">Computed live · never hard-coded</span></div>
       <div class="ed-metrics three">
-        <div class="ed-m"><div class="ed-m-k">同平台已有账号</div><div class="ed-m-v">${rep.platformAccounts}</div></div>
-        <div class="ed-m"><div class="ed-m-k">该卡已扣款服务</div><div class="ed-m-v">${rep.cardLoad}</div></div>
-        <div class="ed-m"><div class="ed-m-k">该邮箱已注册</div><div class="ed-m-v">${rep.emailLoad}</div></div>
+        <div class="ed-m"><div class="ed-m-k">Existing account on this platform</div><div class="ed-m-v">${rep.platformAccounts}</div></div>
+        <div class="ed-m"><div class="ed-m-k">Services this card pays for</div><div class="ed-m-v">${rep.cardLoad}</div></div>
+        <div class="ed-m"><div class="ed-m-k">Services on this mailbox</div><div class="ed-m-v">${rep.emailLoad}</div></div>
       </div>
       ${rep.warnings.length
         ? rep.warnings.map((w) => `<div class="alert-line">⚠ ${w}</div>`).join("")
-        : '<div class="ok-line">✓ 无碰撞：这套邮箱 + 卡与平台地区一致，可以注册。</div>'}
+        : '<div class="ok-line">✓ No collisions: this mailbox + card match the platform region — good to register.</div>'}
       <div id="sheet">${state.sheet}</div>
     </section>
   </div>`;
@@ -425,34 +423,34 @@ function renderRegister() {
     state.sheet = `
       <div class="sheet-card">
         <div class="mono gold-sm">REGISTRATION SHEET // ${p.name}</div>
-        <div class="field-box"><div class="field-k"><span>平台 / 地区</span></div><div class="field-v"><span>${p.name} · 建议「${GROUPS[p.region]}」</span></div></div>
-        <div class="field-box"><div class="field-k"><span>注册邮箱</span></div><div class="field-v"><span class="mono">${esc(em.fields[0].v)}</span><button class="act" data-copy="${esc(em.fields[0].v)}" data-label="注册邮箱">复制</button></div></div>
-        <div class="field-box"><div class="field-k"><span>扣款卡</span></div><div class="field-v"><span class="mono">${esc(cd.fields[0].v)}</span><button class="act" data-copy="${esc(cd.fields[0].v)}" data-label="卡号">复制</button></div></div>
-        <div class="field-box"><div class="field-k"><span>账单邮编（须与银行记录一致）</span></div><div class="field-v"><span class="mono">${esc(cd.fields[4].v)}</span><button class="act" data-copy="${esc(cd.fields[4].v)}" data-label="账单邮编">复制</button></div></div>
-        <div class="field-box"><div class="field-k"><span>建议密码（按平台名派生，可复现）</span></div><div class="field-v"><span class="mono">${pwd}</span><button class="act" data-copy="${pwd}" data-label="建议密码">复制</button></div></div>
-        <div class="r-sub">清单：备妥本人手机号接收验证码 · 账单地址与银行记录一致 · 完成后把新条目归入「${GROUPS[p.region]}」。</div>
-        <button class="primary" id="commit-reg" data-pwd="${pwd}">注册完成 → 存入资产库</button>
+        <div class="field-box"><div class="field-k"><span>Platform / Region</span></div><div class="field-v"><span>${p.name} · suggested group: ${GROUPS[p.region]}</span></div></div>
+        <div class="field-box"><div class="field-k"><span>Registration Email</span></div><div class="field-v"><span class="mono">${esc(em.fields[0].v)}</span><button class="act" data-copy="${esc(em.fields[0].v)}" data-label="Registration Email">Copy</button></div></div>
+        <div class="field-box"><div class="field-k"><span>Payment Card</span></div><div class="field-v"><span class="mono">${esc(cd.fields[0].v)}</span><button class="act" data-copy="${esc(cd.fields[0].v)}" data-label="Card Number">Copy</button></div></div>
+        <div class="field-box"><div class="field-k"><span>Billing ZIP (must match bank records)</span></div><div class="field-v"><span class="mono">${esc(cd.fields[4].v)}</span><button class="act" data-copy="${esc(cd.fields[4].v)}" data-label="Billing ZIP">Copy</button></div></div>
+        <div class="field-box"><div class="field-k"><span>Suggested password (derived from the platform name, reproducible)</span></div><div class="field-v"><span class="mono">${pwd}</span><button class="act" data-copy="${pwd}" data-label="Suggested Password">Copy</button></div></div>
+        <div class="r-sub">Checklist: have your own mobile ready for the verification text · billing address must match bank records · afterwards the new item is filed under "${GROUPS[p.region]}".</div>
+        <button class="primary" id="commit-reg" data-pwd="${pwd}">Registration complete → Save to Vault</button>
       </div>`;
     renderRegister();
     document.querySelector("#commit-reg")?.addEventListener("click", (e) => {
       const genPwd = (e.currentTarget as HTMLElement).dataset.pwd!;
       const item: VaultItem = {
-        id: newItemId("svc"), cat: "service", type: "账号与订阅",
-        name: `${p.name} · 新账号`, mask: `服务 · ${p.name.slice(0, 4)}`,
-        subtitle: `${p.type} · 刚通过注册台落库`, code: p.name.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "NW",
+        id: newItemId("svc"), cat: "service", type: "Accounts",
+        name: `${p.name} · New Account`, mask: `Service · ${p.name.slice(0, 4)}`,
+        subtitle: `${p.type} · just committed from the registration desk`, code: p.name.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "NW",
         group: p.region, region: p.region === "JP" ? "JP-TYO" : "US-CA", status: "ok", burn: 0,
         paysWith: state.regCard, loginEmail: state.regEmail,
         fields: [
-          { k: "登录邮箱", v: em.fields[0].v },
-          { k: "密码", v: genPwd, secret: true },
-          { k: "套餐", v: "新注册 · 待完善" },
+          { k: "Login Email", v: em.fields[0].v },
+          { k: "Password", v: genPwd, secret: true },
+          { k: "Plan", v: "New registration · incomplete" },
         ],
-        note: "由注册台生成并落库（本地持久化）",
+        note: "Created at the registration desk (persisted locally)",
       };
       commit(addItem(DB, item));
       state.selId = item.id;
-      state.sheet = `<div class="ok-line">✓ 已存入资产库：${esc(item.name)}（归入「${GROUPS[p.region]}」，碰撞数已刷新）。去资产库可查看/编辑。</div>`;
-      toast("新账号已存入资产库");
+      state.sheet = `<div class="ok-line">✓ Saved to the vault: ${esc(item.name)} (filed under "${GROUPS[p.region]}"; collision counts refreshed). View or edit it in the Vault.</div>`;
+      toast("New account saved to the vault");
       renderRegister();
     });
   });
@@ -460,7 +458,7 @@ function renderRegister() {
 }
 
 /* ---------------- Mail Hub (Stage 2) ---------------- */
-const MAIL_KIND: Record<string, string> = { verify: "验证", bill: "账单", security: "安全", notice: "通知" };
+const MAIL_KIND: Record<string, string> = { verify: "Verify", bill: "Billing", security: "Security", notice: "Notice" };
 function renderMailHub() {
   const boxes = emails(DB);
   const list = MAILS.filter((x) => state.mailBox === "all" || x.box === state.mailBox);
@@ -470,14 +468,14 @@ function renderMailHub() {
   stage.innerHTML = `
   <div class="va">
     <aside class="va-col alt">
-      <div class="d-p">${L("邮箱中枢", "Mail Hub")}</div>
-      <div class="d-c ${state.mailBox === "all" ? "on" : ""}" data-box="all"><span>全部邮件</span><span class="mono dim">${MAILS.length}</span></div>
+      <div class="d-p">${"Mail Hub"}</div>
+      <div class="d-c ${state.mailBox === "all" ? "on" : ""}" data-box="all"><span>All mail</span><span class="mono dim">${MAILS.length}</span></div>
       ${boxes.map((b) => `<div class="d-c ${state.mailBox === b.id ? "on" : ""}" data-box="${b.id}"><span>${esc(disp(b))}</span><span class="mono dim">${MAILS.filter((x) => x.box === b.id).length}</span></div>`).join("")}
-      <div class="d-p" style="margin-top:10px">说明</div>
-      <div class="r-sub" style="padding:0 10px">邮箱是注册关系的枢纽：每个服务都登记了登录邮箱，验证/账单/安全邮件按邮箱归集，可从邮件直接起草一次注册。</div>
+      <div class="d-p" style="margin-top:10px">About</div>
+      <div class="r-sub" style="padding:0 10px">Email is the hub of every registration: each service records a login email, so Verify / Billing / Security mail is grouped by mailbox — and a registration can be drafted straight from a mail.</div>
     </aside>
     <section class="va-col">
-      <div class="list-head"><span class="h-title">邮件</span><span class="h-meta">${list.length} 封 · 演示数据</span></div>
+      <div class="list-head"><span class="h-title">Mail</span><span class="h-meta">${list.length} mails · demo data</span></div>
       <div class="item-scroll">
         ${list.map((x) => `
           <div class="row ${sel?.id === x.id ? "cur" : ""}" data-mail="${x.id}">
@@ -486,7 +484,7 @@ function renderMailHub() {
               <div class="r-name">${esc(x.subject)}</div>
               <div class="r-sub">${esc(x.from)} · ${x.time}</div>
             </div>
-          </div>`).join("") || '<div class="r-sub" style="padding:12px">该邮箱暂无邮件</div>'}
+          </div>`).join("") || '<div class="r-sub" style="padding:12px">No mail in this mailbox yet</div>'}
       </div>
     </section>
     <section class="va-col detail">
@@ -496,10 +494,10 @@ function renderMailHub() {
         <div class="d-name" style="font-size:19px">${esc(sel.subject)}</div>
         <div class="r-sub" style="margin-bottom:12px">${esc(sel.from)} · ${sel.time}</div>
         <div class="note" style="text-align:left">${esc(sel.body)}</div>
-        <div class="svc-t">该邮箱绑定的服务（${bound.length}）</div>
-        ${bound.map((a) => `<div class="row" data-goto="${a.id}"><span class="monogram">${a.code}</span><div><div class="r-name">${esc(disp(a))}</div><div class="r-sub">${GROUPS[a.group]} · ${a.subtitle}</div></div></div>`).join("") || '<div class="r-sub">暂无绑定服务</div>'}
-        ${sel.platform ? `<button class="primary" id="draft-reg">从这封邮件起草注册 → ${esc(sel.platform)}</button>` : ""}
-      </div>` : '<div class="detail-body"><div class="r-sub">没有可显示的邮件</div></div>'}
+        <div class="svc-t">Services bound to this mailbox (${bound.length})</div>
+        ${bound.map((a) => `<div class="row" data-goto="${a.id}"><span class="monogram">${a.code}</span><div><div class="r-name">${esc(disp(a))}</div><div class="r-sub">${GROUPS[a.group]} · ${a.subtitle}</div></div></div>`).join("") || '<div class="r-sub">No bound services</div>'}
+        ${sel.platform ? `<button class="primary" id="draft-reg">Draft a registration from this mail → ${esc(sel.platform)}</button>` : ""}
+      </div>` : '<div class="detail-body"><div class="r-sub">No mail to show</div></div>'}
     </section>
   </div>`;
   stage.querySelectorAll<HTMLElement>("[data-box]").forEach((el) =>
@@ -515,7 +513,7 @@ function renderMailHub() {
     state.view = "reg";
     syncNav();
     renderRegister();
-    toast(`已按邮件起草：${sel.platform} 注册单`);
+    toast(`Registration sheet drafted from mail: ${sel.platform}`);
   });
   bindCommon();
 }
@@ -524,9 +522,9 @@ function renderMailHub() {
 function renderGraph() {
   stage.innerHTML = `
   <div class="pane" style="height:100%">
-    <div class="h-row"><span class="h-title">${L("关系图谱", "Relationship Graph")}</span><span class="h-meta">金线 = 扣款关系 · 灰线 = 登录邮箱关系 · 点击节点跳到资产库详情</span></div>
+    <div class="h-row"><span class="h-title">${"Relationship Graph"}</span><span class="h-meta">Gold = payment link · Grey = login email link · Click a node to open it in the Vault</span></div>
     <canvas id="graph" width="1240" height="620" style="width:100%;height:auto;display:block"></canvas>
-    <div class="r-sub">归属不一致会以红色标出（卡与服务不在同一归属分组）。图谱由当前资产库数据实时绘制，新增/删除条目后即时变化。</div>
+    <div class="r-sub">Ownership mismatches are drawn in red (card and service in different ownership groups). The graph is rendered live from the current vault data — add or delete an item and it changes at once.</div>
   </div>`;
   const cv = document.querySelector<HTMLCanvasElement>("#graph")!;
   const ctx = cv.getContext("2d")!;
@@ -586,15 +584,15 @@ function renderDrawer() {
   const d = $("#drawer");
   d.className = state.assistantOpen ? "show" : "";
   d.innerHTML = `
-    <div class="dr-head"><span class="h-title">${L("混合 AI 助手", "Hybrid AI Assistant")}</span><button class="lnk" id="dr-close">关闭 Esc</button></div>
+    <div class="dr-head"><span class="h-title">${"Hybrid AI Assistant"}</span><button class="lnk" id="dr-close">Close Esc</button></div>
     <div class="dr-body">
-      <p class="small">短问答优先端侧 Gemini Nano；长文档自动转云端 Gemini。任何内容上云前，先经本地脱敏管道打码，并有硬闸门复查。</p>
-      <div id="nano-status" class="small">端侧模型状态：检查中…</div>
-      <button id="nano-btn" style="display:none">下载并启用端侧 Gemini Nano</button>
-      <button id="diag-btn" class="mini">端侧诊断（仅端侧，失败显示真实原因）</button>
+      <p class="small">Short Q&A prefers on-device Gemini Nano; long documents route to cloud Gemini automatically. Before anything goes to the cloud, the local redaction pipeline masks it and a hard gate re-checks it.</p>
+      <div id="nano-status" class="small">On-device status: checking…</div>
+      <button id="nano-btn" style="display:none">Download & enable on-device Gemini Nano</button>
+      <button id="diag-btn" class="mini">On-device diagnosis (on-device only; failures show the real error)</button>
       <textarea id="prompt">Summarise the key rule in this note: my demo card is 4111 1111 1111 1111, cvv: 123, contact demo.user@example.com, key sk-demoFAKEkey00000000 — the platform requires billing ZIP to match the bank record.</textarea>
-      <button class="primary" id="ask-short">短问答（端侧优先）</button>
-      <button id="ask-long">长文档分析（脱敏后上云）</button>
+      <button class="primary" id="ask-short">Short Q&A (on-device first)</button>
+      <button id="ask-long">Long-document analysis (redacted, then cloud)</button>
       <div id="ai-out"></div>
     </div>`;
   $("#dr-close").addEventListener("click", () => { state.assistantOpen = false; renderDrawer(); });
@@ -625,15 +623,15 @@ async function checkNano() {
   const btn = document.querySelector<HTMLButtonElement>("#nano-btn");
   if (!el || !btn) return;
   const lm = nano();
-  if (!lm) { el.textContent = "端侧模型状态：此浏览器没有 Prompt API，短问答将自动走云端。"; return; }
+  if (!lm) { el.textContent = "On-device status: this browser has no Prompt API; short Q&A will use the cloud."; return; }
   try {
     const a = await lm.availability();
-    if (a === "available") el.textContent = "端侧模型状态：Gemini Nano 已就绪，短问答将优先在本地作答。";
+    if (a === "available") el.textContent = "On-device status: Gemini Nano is ready; short Q&A will prefer local answers.";
     else if (a === "downloadable" || a === "downloading") {
-      el.textContent = "端侧模型状态：Gemini Nano 尚未下载到本机（这就是短问答一直回退云端的原因）。";
+      el.textContent = "On-device status: Gemini Nano is not downloaded on this device yet (that is why short Q&A keeps falling back to the cloud).";
       btn.style.display = "";
-    } else el.textContent = "端侧模型状态：此设备不支持 Gemini Nano，短问答将走云端。";
-  } catch { el.textContent = "端侧模型状态：检查失败，短问答将走云端。"; }
+    } else el.textContent = "On-device status: this device does not support Gemini Nano; short Q&A will use the cloud.";
+  } catch { el.textContent = "On-device status: check failed; short Q&A will use the cloud."; }
 }
 
 async function downloadNano() {
@@ -642,21 +640,21 @@ async function downloadNano() {
   const lm = nano();
   if (!lm) return;
   btn.disabled = true;
-  el.textContent = "端侧模型状态：开始下载 Gemini Nano（约数 GB，请保持页面打开）…";
+  el.textContent = "On-device status: downloading Gemini Nano (a few GB — keep this page open)…";
   try {
     const session = await lm.create({
       monitor(m) {
         m.addEventListener("downloadprogress", (e) => {
-          el.textContent = `端侧模型状态：正在下载 Gemini Nano… ${Math.round(e.loaded * 100)}%`;
+          el.textContent = `On-device status: downloading Gemini Nano… ${Math.round(e.loaded * 100)}%`;
         });
       },
     });
     session.destroy();
     btn.style.display = "none";
-    el.textContent = "端侧模型状态：Gemini Nano 已就绪！现在点「短问答（端侧优先）」就会在本地作答。";
+    el.textContent = "On-device status: Gemini Nano is ready! Short Q&A will now answer locally.";
   } catch (err) {
     btn.disabled = false;
-    el.textContent = `端侧模型状态：下载失败（${err instanceof Error ? err.message : String(err)}），可重试。`;
+    el.textContent = `On-device status: download failed (${err instanceof Error ? err.message : String(err)}); you can retry.`;
   }
 }
 
@@ -665,19 +663,19 @@ async function runDiagnostic() {
   const ta = document.querySelector<HTMLTextAreaElement>("#ai-in");
   const raw = ta?.value.trim() || "Read this note and answer in one short sentence: what is the key rule? Note: the billing ZIP code must match the bank record.";
   const preview = sanitize(raw);
-  out.innerHTML = `<p class="small">端侧诊断中（ONLY_ON_DEVICE，不回退云端）…</p>`;
+  out.innerHTML = `<p class="small">Running on-device diagnosis (ONLY_ON_DEVICE, no cloud fallback)…</p>`;
   try {
     const text = await askOnDeviceOnly(preview.text);
     out.innerHTML = `
       <div class="card">
         <div><span class="badge">diagnostic</span><span class="badge">ON_DEVICE</span></div>
-        <p class="small">端侧直连成功——Gemini Nano 在本机真实作答了。</p>
+        <p class="small">On-device success — Gemini Nano genuinely answered on this machine.</p>
         <pre>${esc(text)}</pre>
       </div>`;
   } catch (err) {
     out.innerHTML = `
       <div class="card warn">
-        <div class="title">端侧诊断失败，原始错误如下</div>
+        <div class="title">On-device diagnosis failed; the raw error is below</div>
         <pre>${esc(err instanceof Error ? `${err.name}: ${err.message}` : String(err))}</pre>
       </div>`;
   }
@@ -688,11 +686,11 @@ async function runAssistant(raw: string) {
   const preview = sanitize(raw);
   out.innerHTML = `
     <div class="card">
-      <div class="title">脱敏管道（本地运行，先于任何 AI 调用）</div>
-      <div class="meta">${preview.hits.length} 处密料已打码：${preview.hits.map((h) => `${h.kind} → ${h.replacement}`).join("；") || "无"}</div>
+      <div class="title">Redaction pipeline (runs locally, before any AI call)</div>
+      <div class="meta">${preview.hits.length} secret(s) masked: ${preview.hits.map((h) => `${h.kind} → ${h.replacement}`).join("; ") || "None"}</div>
       <pre>${esc(preview.text)}</pre>
     </div>
-    <p class="small">正在调用 Firebase AI Logic…</p>`;
+    <p class="small">Calling Firebase AI Logic…</p>`;
   try {
     const res = await askAssistant(raw);
     out.innerHTML += `
@@ -713,17 +711,17 @@ function execCmd(raw: string) {
   const lines: string[] = [];
   const lower = q.toLowerCase();
   if (lower.startsWith("/audit")) {
-    lines.push(`AUDIT  全库归属一致性检查 · ${DB.length} 个条目`);
+    lines.push(`AUDIT  ownership consistency check · ${DB.length} items`);
     let issues = 0;
     for (const s of services(DB)) {
       const card = s.paysWith ? itemById(DB, s.paysWith) : undefined;
-      if (card && card.group !== s.group) { lines.push(`✗ 归属不一致：${s.name} 使用 ${card.name}（${GROUPS[card.group]} ≠ ${GROUPS[s.group]}）`); issues++; }
+      if (card && card.group !== s.group) { lines.push(`✗ Ownership mismatch: ${s.name} pays with ${card.name} (${GROUPS[card.group]} ≠ ${GROUPS[s.group]})`); issues++; }
     }
     for (const c of cards(DB)) {
       const load = servicesPaidBy(DB, c.id).length;
-      if (load >= 3) { lines.push(`⚠ 卡负载：${c.name} 已为 ${load} 个服务扣款`); issues++; }
+      if (load >= 3) { lines.push(`⚠ Card load: ${c.name} pays for ${load} services`); issues++; }
     }
-    lines.push(issues ? `SYNTH  共 ${issues} 处归属问题待核对（详见上方）` : "SYNTH  未发现归属问题");
+    lines.push(issues ? `SYNTH  ${issues} ownership issue(s) to review (see above)` : "SYNTH  no ownership issues found");
   } else if (lower.startsWith("show ")) {
     const kw = q.slice(5).trim().toLowerCase();
     const hit = DB.find((i) => i.name.toLowerCase().includes(kw) || i.code.toLowerCase() === kw);
@@ -732,12 +730,12 @@ function execCmd(raw: string) {
       for (const f of hit.fields) lines.push(`FIELD  ${f.k}: ${f.secret ? "••••••••" : f.v}`);
       if (hit.paysWith) lines.push(`PAYS   ${itemById(DB, hit.paysWith)?.name ?? hit.paysWith}`);
       if (hit.loginEmail) lines.push(`LOGIN  ${itemById(DB, hit.loginEmail)?.name ?? hit.loginEmail}`);
-    } else lines.push(`SHOW   未找到匹配「${q.slice(5).trim()}」的条目`);
+    } else lines.push(`SHOW   no item matches "${q.slice(5).trim()}"`);
   } else if (lower === "otp") {
     const svc = services(DB).find((s) => s.fields.some((f) => f.secret)) ?? services(DB)[0];
     const win = Math.floor(Date.now() / 30000);
     let h = win; for (const ch of svc?.id ?? "demo") h = (h * 33 + ch.charCodeAt(0)) % 1000000;
-    lines.push(`OTP    ${svc?.name ?? "—"} 的模拟动态码：${String(h).padStart(6, "0")}（30 秒窗口 · 演示生成，非真实 TOTP）`);
+    lines.push(`OTP    simulated code for ${svc?.name ?? "—"}: ${String(h).padStart(6, "0")} (30s window · demo-generated, not a real TOTP)`);
   } else {
     lines.push(`INTENT  ${q.slice(0, 48)}`);
     lines.push("AIRGAP  0 plaintext secrets exported");
@@ -757,24 +755,24 @@ function renderConsole() {
   c.innerHTML = `
   <div class="ide-bar">
     <div class="ide-tabs">
-      <button class="ide-tab ${state.consoleTab === "cmd" ? "on" : ""}" data-ctab="cmd">${L("命令", "Command")}</button>
-      <button class="ide-tab ${state.consoleTab === "pending" ? "on" : ""}" data-ctab="pending">${L("待处理", "Pending")}${pCnt ? ` <span class="tag-g">${pCnt}</span>` : ""}</button>
+      <button class="ide-tab ${state.consoleTab === "cmd" ? "on" : ""}" data-ctab="cmd">${"Command"}</button>
+      <button class="ide-tab ${state.consoleTab === "pending" ? "on" : ""}" data-ctab="pending">${"Pending"}${pCnt ? ` <span class="tag-g">${pCnt}</span>` : ""}</button>
     </div>
     <span class="mono dim">${state.trace.length ? "ARTIFACT_READY" : "IDLE"}</span>
-    <button class="lnk" id="console-toggle">${state.consoleOpen ? L("收起", "Collapse") : L("展开", "Expand")}</button>
+    <button class="lnk" id="console-toggle">${state.consoleOpen ? "Collapse" : "Expand"}</button>
   </div>
   ${state.consoleOpen ? (state.consoleTab === "cmd" ? `
   <div class="ide-body">
     <div class="prompt-line"><span class="mono" style="color:var(--v-gold)">&gt;</span>
-      <input id="pIn" class="prompt-in" placeholder="${L("输入意图：/audit 全库审计 · show openai 查条目 · otp 模拟动态码", "Intent: /audit · show <name> · otp")}">
+      <input id="pIn" class="prompt-in" placeholder="${"Intent: /audit · show <name> · otp"}">
     </div>
     <div class="trace-pane">${state.trace.length
       ? state.trace.map((x) => `<div class="mono trace-l">${esc(x)}</div>`).join("")
-      : `<div class="r-sub">${L("尚无执行记录。控制台只在本机运行，输出一律打码。", "No runs yet. The console runs locally; output is always masked.")}</div>`}</div>
+      : `<div class="r-sub">${"No runs yet. The console runs locally; output is always masked."}</div>`}</div>
   </div>` : `
   <div class="ide-body">
     ${state.pending.map((p) => `<label class="pend-row"><input type="checkbox" data-pend="${p.id}" ${p.checked ? "checked" : ""}> <span>${esc(p.text)}</span></label>`).join("")}
-    <div class="r-sub">${L("勾选表示已受理，计数同步到页签角标（演示队列）。", "Checking a row marks it accepted; the count mirrors to the tab badge (demo queue).")}</div>
+    <div class="r-sub">${"Checking a row marks it accepted; the count mirrors to the tab badge (demo queue)."}</div>
   </div>`) : ""}`;
   c.querySelectorAll<HTMLElement>("[data-ctab]").forEach((b) =>
     b.addEventListener("click", () => { state.consoleTab = b.dataset.ctab as "cmd" | "pending"; state.consoleOpen = true; renderConsole(); }));
@@ -793,7 +791,7 @@ function renderConsole() {
 /* ---------------- Shell ---------------- */
 function bindCommon() {
   stage.querySelectorAll<HTMLElement>("[data-copy]").forEach((el) =>
-    el.addEventListener("click", (e) => { e.stopPropagation(); copy(el.dataset.copy!, el.dataset.label ?? "内容"); }));
+    el.addEventListener("click", (e) => { e.stopPropagation(); copy(el.dataset.copy!, el.dataset.label ?? "Content"); }));
   stage.querySelectorAll<HTMLElement>("[data-goto]").forEach((el) =>
     el.addEventListener("click", () => { state.view = "va"; state.selId = el.dataset.goto!; syncNav(); renderVault(); }));
 }
@@ -817,12 +815,7 @@ $("#btn-mask").addEventListener("click", () => {
   renderChrome();
   render();
 });
-$("#btn-lang").addEventListener("click", () => {
-  state.lang = state.lang === "zh" ? "en" : "zh";
-  renderChrome();
-  render();
-  if (state.assistantOpen) renderDrawer();
-});
+
 $("#btn-console").addEventListener("click", () => {
   state.consoleOpen = !state.consoleOpen;
   renderConsole();
