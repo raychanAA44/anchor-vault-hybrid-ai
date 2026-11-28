@@ -193,7 +193,7 @@ function renderVault() {
       <div class="d-p" style="margin-top:10px">${"Ownership Groups"}</div>
       ${Object.entries(GROUPS).map(([k, v]) => `<div class="d-c"><span>${v}</span><span class="mono dim">${DB.filter((i) => i.group === k).length}</span></div>`).join("")}
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">
-        <button class="primary" id="btn-new">＋ ${"New Item"}</button>
+        <button class="primary" id="btn-new">+ ${"New Item"}</button>
         <button class="mini" id="btn-reset">${"Reset Demo Data"}</button>
       </div>
     </aside>
@@ -395,9 +395,9 @@ function renderRegister() {
       <select id="reg-platform">${PLATFORMS.map((x, i) => `<option value="${i}" ${i === state.regPlatform ? "selected" : ""}>${x.name} · ${x.type}</option>`).join("")}</select>
       <div class="policy">Platform rules (built-in): ${p.policy}</div>
       <label class="fl">Registration Email</label>
-      <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name}(${GROUPS[e.group]})</option>`).join("")}</select>
+      <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name} (${GROUPS[e.group]})</option>`).join("")}</select>
       <label class="fl">Payment Card</label>
-      <select id="reg-card">${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name}(${GROUPS[c.group]})</option>`).join("")}</select>
+      <select id="reg-card">${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name} (${GROUPS[c.group]})</option>`).join("")}</select>
       <button class="primary" id="gen-sheet">${"Generate Sheet"}</button>
     </section>
     <section class="pane alt">
