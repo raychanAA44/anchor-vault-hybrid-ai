@@ -252,12 +252,16 @@ function renderDrawer() {
     <div class="dr-head"><span class="h-title">混合 AI 助手</span><button class="lnk" id="dr-close">关闭 Esc</button></div>
     <div class="dr-body">
       <p class="small">短问答优先端侧 Gemini Nano；长文档自动转云端 Gemini。任何内容上云前，先经本地脱敏管道打码，并有硬闸门复查。</p>
+      <div id="nano-status" class="small">端侧模型状态：检查中…</div>
+      <button id="nano-btn" style="display:none">下载并启用端侧 Gemini Nano</button>
       <textarea id="prompt">Summarise the key rule in this note: my demo card is 4111 1111 1111 1111, cvv: 123, contact demo.user@example.com, key sk-demoFAKEkey00000000 — the platform requires billing ZIP to match the bank record.</textarea>
       <button class="primary" id="ask-short">短问答（端侧优先）</button>
       <button id="ask-long">长文档分析（脱敏后上云）</button>
       <div id="ai-out"></div>
     </div>`;
   $("#dr-close").addEventListener("click", () => { state.assistantOpen = false; renderDrawer(); });
+  void checkNano();
+  $("#nano-btn").addEventListener("click", () => { void downloadNano(); });
   $("#ask-short").addEventListener("click", () => {
     void runAssistant((document.querySelector<HTMLTextAreaElement>("#prompt")!).value);
   });
@@ -265,6 +269,58 @@ function renderDrawer() {
     void runAssistant("Analyse this platform policy and list the rules that affect a new registration:\n\n" + SAMPLE_POLICY_TEXT);
   });
 }
+/* ---- On-device Gemini Nano readiness (Chrome Prompt API) ----
+   Firebase AI Logic's on-device backend shares Chrome's built-in model.
+   When availability() is "downloadable", an explicit create() from a user
+   gesture triggers the model download; afterwards PREFER_ON_DEVICE calls
+   can actually answer on-device instead of silently falling back. */
+interface NanoMonitor extends EventTarget { addEventListener(t: "downloadprogress", f: (e: { loaded: number }) => void): void }
+interface NanoModel {
+  availability(): Promise<string>;
+  create(opts?: { monitor?: (m: NanoMonitor) => void }): Promise<{ destroy(): void }>;
+}
+const nano = () => (globalThis as unknown as { LanguageModel?: NanoModel }).LanguageModel;
+
+async function checkNano() {
+  const el = document.querySelector<HTMLDivElement>("#nano-status");
+  const btn = document.querySelector<HTMLButtonElement>("#nano-btn");
+  if (!el || !btn) return;
+  const lm = nano();
+  if (!lm) { el.textContent = "端侧模型状态：此浏览器没有 Prompt API，短问答将自动走云端。"; return; }
+  try {
+    const a = await lm.availability();
+    if (a === "available") el.textContent = "端侧模型状态：Gemini Nano 已就绪，短问答将优先在本地作答。";
+    else if (a === "downloadable" || a === "downloading") {
+      el.textContent = "端侧模型状态：Gemini Nano 尚未下载到本机（这就是短问答一直回退云端的原因）。";
+      btn.style.display = "";
+    } else el.textContent = "端侧模型状态：此设备不支持 Gemini Nano，短问答将走云端。";
+  } catch { el.textContent = "端侧模型状态：检查失败，短问答将走云端。"; }
+}
+
+async function downloadNano() {
+  const el = document.querySelector<HTMLDivElement>("#nano-status")!;
+  const btn = document.querySelector<HTMLButtonElement>("#nano-btn")!;
+  const lm = nano();
+  if (!lm) return;
+  btn.disabled = true;
+  el.textContent = "端侧模型状态：开始下载 Gemini Nano（约数 GB，请保持页面打开）…";
+  try {
+    const session = await lm.create({
+      monitor(m) {
+        m.addEventListener("downloadprogress", (e) => {
+          el.textContent = `端侧模型状态：正在下载 Gemini Nano… ${Math.round(e.loaded * 100)}%`;
+        });
+      },
+    });
+    session.destroy();
+    btn.style.display = "none";
+    el.textContent = "端侧模型状态：Gemini Nano 已就绪！现在点「短问答（端侧优先）」就会在本地作答。";
+  } catch (err) {
+    btn.disabled = false;
+    el.textContent = `端侧模型状态：下载失败（${err instanceof Error ? err.message : String(err)}），可重试。`;
+  }
+}
+
 async function runAssistant(raw: string) {
   const out = document.querySelector<HTMLDivElement>("#ai-out")!;
   const preview = sanitize(raw);
