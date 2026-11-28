@@ -9,7 +9,7 @@
  */
 import { ITEMS, type VaultItem } from "../data/sampleData.ts";
 
-const KEY = "anchor-vault-items-v1";
+const KEY = "anchor-vault-items-v2";
 
 export function seedItems(): VaultItem[] {
   return JSON.parse(JSON.stringify(ITEMS)) as VaultItem[];
