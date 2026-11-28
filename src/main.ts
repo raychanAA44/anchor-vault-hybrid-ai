@@ -25,8 +25,8 @@ const state = {
   trace: [] as string[],
   pending: [
     { id: "p-1", text: "轮换 AWS AK/SK（已超 90 天策略）", checked: false },
-    { id: "p-2", text: "Oracle 申诉 #OC-9941 补充账单材料", checked: false },
-    { id: "p-3", text: "Mercury *4829 跨组改绑至同组卡", checked: false },
+    { id: "p-2", text: "Oracle 工单 #OC-9941 补充账单材料", checked: false },
+    { id: "p-3", text: "Mercury *4829 付款归属调整至同组卡", checked: false },
   ],
   mask: false,
   vaType: "全部",
@@ -133,7 +133,7 @@ function renderOverview() {
             </div>
           </div>`).join("")}
       </div>
-      <div class="alert-line">⚠ 隔离告警：Mercury *4829（美区业务）正为「个人主力」的 OpenAI 扣款——跨组串卡，去注册台可复现同类检查。</div>
+      <div class="alert-line">⚠ 归属提醒：Mercury *4829（美区业务）正为「个人主力」的 OpenAI 扣款——付款归属不一致，去注册台可复现同类检查。</div>
     </section>
     <section class="pane alt">
       <div class="h-row"><span class="h-title">${L("身份与卡包", "Identity & Cards")}</span><span class="h-meta">悬停卡面共振左栏</span></div>
@@ -156,7 +156,7 @@ function renderOverview() {
           <div class="m-card" data-deck="${c.id}">
             <div class="mc-top">
               <div><div class="mc-bank">${esc(disp(c))}</div><div class="dim">${c.subtitle}</div></div>
-              <span class="mono" style="color:${conflict ? "var(--v-err)" : "var(--v-gold)"}">${conflict ? "● 跨组串用" : GROUPS[c.group]}</span>
+              <span class="mono" style="color:${conflict ? "var(--v-err)" : "var(--v-gold)"}">${conflict ? "● 归属不一致" : GROUPS[c.group]}</span>
             </div>
             <div class="mono mc-num">•••• •••• ${c.id === "card-4829" ? "4829" : "9910"}</div>
             <div class="mc-bot"><span class="mono dim">为 ${load.length} 个服务扣款</span>
@@ -192,7 +192,7 @@ function renderVault() {
     <aside class="va-col alt">
       <div class="d-p">${L("分类", "Categories")}</div>
       ${types.map((t) => `<div class="d-c ${state.vaType === t ? "on" : ""}" data-type="${t}"><span>${t}</span><span class="mono dim">${t === "全部" ? DB.length : DB.filter((i) => i.type === t).length}</span></div>`).join("")}
-      <div class="d-p" style="margin-top:10px">${L("隔离分组", "Isolation Groups")}</div>
+      <div class="d-p" style="margin-top:10px">${L("归属分组", "Ownership Groups")}</div>
       ${Object.entries(GROUPS).map(([k, v]) => `<div class="d-c"><span>${v}</span><span class="mono dim">${DB.filter((i) => i.group === k).length}</span></div>`).join("")}
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">
         <button class="primary" id="btn-new">＋ ${L("新建条目", "New Item")}</button>
@@ -217,7 +217,7 @@ function renderVault() {
       <div class="ed-metrics">
         <div class="ed-m"><div class="ed-m-k">条目总量</div><div class="ed-m-v">${DB.length}</div></div>
         <div class="ed-m"><div class="ed-m-k">月度支出折算</div><div class="ed-m-v" style="color:var(--v-gold)">$${totalBurn}</div></div>
-        <div class="ed-m"><div class="ed-m-k">隔离异常</div><div class="ed-m-v" style="color:var(--v-err)">0${errN}</div></div>
+        <div class="ed-m"><div class="ed-m-k">归属异常</div><div class="ed-m-v" style="color:var(--v-err)">0${errN}</div></div>
       </div>
       <div class="detail-body">
         <div class="mono gold-sm">${sel.type} // ${sel.region} · ${GROUPS[sel.group]}</div>
@@ -274,7 +274,7 @@ function renderVault() {
 }
 
 /* ---------------- Item editor (CRUD, Stage 1) ---------------- */
-const ITEM_TYPES = ["身份", "银行卡", "邮箱", "手机卡", "账号与订阅", "服务器与节点"];
+const ITEM_TYPES = ["身份", "银行卡", "邮箱", "手机卡", "账号与订阅", "云服务器"];
 let editFields: { k: string; v: string; secret: boolean }[] = [];
 
 function closeModal() {
@@ -316,7 +316,7 @@ function openEditor(existing?: VaultItem) {
       <div class="m-grid">
         <div><label class="fl">类型</label>
           <select id="f-type">${ITEM_TYPES.map((t) => `<option ${t === it.type ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-        <div><label class="fl">隔离分组</label>
+        <div><label class="fl">归属分组</label>
           <select id="f-group">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === it.group ? "selected" : ""}>${v}</option>`).join("")}</select></div>
         <div><label class="fl">地区</label><input id="f-region" value="${esc(it.region)}" placeholder="US-CA"></div>
         <div><label class="fl">状态</label>
@@ -354,7 +354,7 @@ function openEditor(existing?: VaultItem) {
   $("#m-save").addEventListener("click", () => {
     syncFieldsFromDom();
     const type = ($("#f-type") as HTMLSelectElement).value as VaultItem["type"];
-    const isSvc = type === "账号与订阅" || type === "服务器与节点";
+    const isSvc = type === "账号与订阅" || type === "云服务器";
     const name = ($("#f-name") as HTMLInputElement).value.trim() || "未命名条目";
     const out: VaultItem = {
       ...it,
@@ -395,7 +395,7 @@ function renderRegister() {
       <div class="h-row"><span class="h-title">${L("新建与注册引导", "New Registration")}</span><span class="h-meta">平台政策为预置知识 · 碰撞数全部由本地数据实时算出</span></div>
       <label class="fl">目标平台</label>
       <select id="reg-platform">${PLATFORMS.map((x, i) => `<option value="${i}" ${i === state.regPlatform ? "selected" : ""}>${x.name} · ${x.type}</option>`).join("")}</select>
-      <div class="policy">风控政策（预置）：${p.policy}</div>
+      <div class="policy">平台规则（预置）：${p.policy}</div>
       <label class="fl">注册邮箱</label>
       <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name}（${GROUPS[e.group]}）</option>`).join("")}</select>
       <label class="fl">扣款卡</label>
@@ -430,7 +430,7 @@ function renderRegister() {
         <div class="field-box"><div class="field-k"><span>扣款卡</span></div><div class="field-v"><span class="mono">${esc(cd.fields[0].v)}</span><button class="act" data-copy="${esc(cd.fields[0].v)}" data-label="卡号">复制</button></div></div>
         <div class="field-box"><div class="field-k"><span>账单邮编（须与银行记录一致）</span></div><div class="field-v"><span class="mono">${esc(cd.fields[4].v)}</span><button class="act" data-copy="${esc(cd.fields[4].v)}" data-label="账单邮编">复制</button></div></div>
         <div class="field-box"><div class="field-k"><span>建议密码（按平台名派生，可复现）</span></div><div class="field-v"><span class="mono">${pwd}</span><button class="act" data-copy="${pwd}" data-label="建议密码">复制</button></div></div>
-        <div class="r-sub">清单：备妥实体手机号接收验证码 · 注册 IP 地区与账单地址一致 · 完成后把新条目归入「${GROUPS[p.region]}」。</div>
+        <div class="r-sub">清单：备妥本人手机号接收验证码 · 账单地址与银行记录一致 · 完成后把新条目归入「${GROUPS[p.region]}」。</div>
         <button class="primary" id="commit-reg" data-pwd="${pwd}">注册完成 → 存入资产库</button>
       </div>`;
     renderRegister();
@@ -526,7 +526,7 @@ function renderGraph() {
   <div class="pane" style="height:100%">
     <div class="h-row"><span class="h-title">${L("关系图谱", "Relationship Graph")}</span><span class="h-meta">金线 = 扣款关系 · 灰线 = 登录邮箱关系 · 点击节点跳到资产库详情</span></div>
     <canvas id="graph" width="1240" height="620" style="width:100%;height:auto;display:block"></canvas>
-    <div class="r-sub">跨组串用会以红色标出（卡与服务不在同一隔离分组）。图谱由当前资产库数据实时绘制，新增/删除条目后即时变化。</div>
+    <div class="r-sub">归属不一致会以红色标出（卡与服务不在同一归属分组）。图谱由当前资产库数据实时绘制，新增/删除条目后即时变化。</div>
   </div>`;
   const cv = document.querySelector<HTMLCanvasElement>("#graph")!;
   const ctx = cv.getContext("2d")!;
@@ -713,17 +713,17 @@ function execCmd(raw: string) {
   const lines: string[] = [];
   const lower = q.toLowerCase();
   if (lower.startsWith("/audit")) {
-    lines.push(`AUDIT  全库隔离审计 · ${DB.length} 个条目`);
+    lines.push(`AUDIT  全库归属一致性检查 · ${DB.length} 个条目`);
     let issues = 0;
     for (const s of services(DB)) {
       const card = s.paysWith ? itemById(DB, s.paysWith) : undefined;
-      if (card && card.group !== s.group) { lines.push(`✗ 跨组串卡：${s.name} 使用 ${card.name}（${GROUPS[card.group]} ≠ ${GROUPS[s.group]}）`); issues++; }
+      if (card && card.group !== s.group) { lines.push(`✗ 归属不一致：${s.name} 使用 ${card.name}（${GROUPS[card.group]} ≠ ${GROUPS[s.group]}）`); issues++; }
     }
     for (const c of cards(DB)) {
       const load = servicesPaidBy(DB, c.id).length;
       if (load >= 3) { lines.push(`⚠ 卡负载：${c.name} 已为 ${load} 个服务扣款`); issues++; }
     }
-    lines.push(issues ? `SYNTH  共 ${issues} 处隔离风险（详见上方）` : "SYNTH  未发现隔离风险");
+    lines.push(issues ? `SYNTH  共 ${issues} 处归属问题待核对（详见上方）` : "SYNTH  未发现归属问题");
   } else if (lower.startsWith("show ")) {
     const kw = q.slice(5).trim().toLowerCase();
     const hit = DB.find((i) => i.name.toLowerCase().includes(kw) || i.code.toLowerCase() === kw);
