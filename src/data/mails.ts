@@ -38,9 +38,9 @@ export const MAILS: MailMsg[] = [
     body: "演示邮件：本月 Workers 请求量 1.2M，仍在免费层额度内，无需绑卡。",
   },
   {
-    id: "m-5", box: "mail-jp", from: "Oracle Cloud (demo)", subject: "Your tenancy is under review — action required",
+    id: "m-5", box: "mail-jp", from: "Oracle Cloud (demo)", subject: "Action required: billing verification for your tenancy",
     time: "11-26 13:55", kind: "security", platform: "Oracle Cloud",
-    body: "演示邮件：你的租户因扣款验证信息不一致进入复核，请按申诉单 #OC-9941 补充账单证明。",
+    body: "演示邮件：你的租户需补充账单证明以完成扣款验证，工单 #OC-9941。",
   },
   {
     id: "m-6", box: "mail-jp", from: "Wise (demo)", subject: "Your JPY balance statement is ready",
