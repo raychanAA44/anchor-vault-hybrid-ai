@@ -20,3 +20,33 @@ test("router: short prompt prefers on-device", () => {
 test("router: long document goes cloud-only", () => {
   assert.equal(planRoute("x".repeat(3000)).mode, "only_in_cloud");
 });
+
+// ---- Stage 1: store operations + password generator ----
+import { addItem, updateItem, removeItem, genPassword, seedItems } from "../src/lib/store.ts";
+import { checkCollision, PLATFORMS } from "../src/data/sampleData.ts";
+
+test("store: add/update/remove keep relations consistent", () => {
+  const items = seedItems();
+  const n0 = items.length;
+  const added = addItem(items, { ...items[0], id: "svc-test", name: "TestSvc", cat: "service", paysWith: "card-4829", loginEmail: "mail-ray" });
+  assert.equal(added.length, n0 + 1);
+  const upd = updateItem(added, { ...added[0], name: "Renamed" });
+  assert.equal(upd[0].name, "Renamed");
+  const removed = removeItem(added, "card-4829");
+  assert.ok(!removed.some((i) => i.id === "card-4829"));
+  assert.ok(!removed.some((i) => i.paysWith === "card-4829")); // dangling refs cleared
+});
+
+test("genPassword: derived is reproducible, random differs", () => {
+  assert.equal(genPassword("OpenAI"), genPassword("OpenAI"));
+  assert.notEqual(genPassword("OpenAI", "random"), genPassword("OpenAI", "random"));
+  assert.ok(genPassword("AWS").length >= 10);
+});
+
+test("collision counts react to store changes", () => {
+  const items = seedItems();
+  const before = checkCollision(items, PLATFORMS[1], "mail-ray", "card-4829");
+  const grown = addItem(items, { ...items.find((i) => i.id === "svc-openai")!, id: "svc-openai-2", name: "OpenAI · 二号" });
+  const after = checkCollision(grown, PLATFORMS[1], "mail-ray", "card-4829");
+  assert.equal(after.platformAccounts, before.platformAccounts + 1);
+});
