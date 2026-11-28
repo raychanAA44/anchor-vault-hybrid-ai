@@ -30,7 +30,7 @@ hybrid inference with a hard local redaction gate.
   bound to each address, and one-click "draft a registration from this email".
   A canvas graph draws the live relations (gold = pays-with, grey =
   login-email, red = cross-group misuse).
-- **Bilingual UI + privacy touches:** Chinese/English interface toggle,
+- **Privacy touches:** hold-to-reveal secret fields, a one-key mask mode,
   privacy-mask mode (⌘.), press-and-hold reveal for secret fields, and a local
   command console (`/audit` isolation audit, `show`, simulated OTP) whose
   output is always masked.
