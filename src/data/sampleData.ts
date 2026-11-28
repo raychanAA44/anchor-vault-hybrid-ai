@@ -174,12 +174,12 @@ export const ITEMS: VaultItem[] = [
   },
 ];
 
-export const itemById = (id?: string) => ITEMS.find((i) => i.id === id);
-export const cards = () => ITEMS.filter((i) => i.type === "银行卡");
-export const emails = () => ITEMS.filter((i) => i.type === "邮箱");
-export const services = () => ITEMS.filter((i) => i.cat === "service");
-export const servicesPaidBy = (cardId: string) => services().filter((s) => s.paysWith === cardId);
-export const servicesUsingEmail = (emailId: string) => services().filter((s) => s.loginEmail === emailId);
+export const itemById = (items: VaultItem[], id?: string) => items.find((i) => i.id === id);
+export const cards = (items: VaultItem[]) => items.filter((i) => i.type === "银行卡");
+export const emails = (items: VaultItem[]) => items.filter((i) => i.type === "邮箱");
+export const services = (items: VaultItem[]) => items.filter((i) => i.cat === "service");
+export const servicesPaidBy = (items: VaultItem[], cardId: string) => services(items).filter((s) => s.paysWith === cardId);
+export const servicesUsingEmail = (items: VaultItem[], emailId: string) => services(items).filter((s) => s.loginEmail === emailId);
 
 /* ---------------- Registration desk ---------------- */
 
@@ -207,21 +207,21 @@ export interface CollisionReport {
   warnings: string[];
 }
 
-/** Collision counts are computed from ITEMS — never hard-coded in the UI. */
-export function checkCollision(platform: PlatformPreset, emailId: string, cardId: string): CollisionReport {
-  const email = itemById(emailId);
-  const card = itemById(cardId);
-  const platformAccounts = services().filter((s) => s.name.startsWith(platform.name.split(" ")[0])).length;
+/** Collision counts are computed from the live item store — never hard-coded. */
+export function checkCollision(items: VaultItem[], platform: PlatformPreset, emailId: string, cardId: string): CollisionReport {
+  const email = itemById(items, emailId);
+  const card = itemById(items, cardId);
+  const platformAccounts = services(items).filter((s) => s.name.startsWith(platform.name.split(" ")[0])).length;
   const warnings: string[] = [];
   if (platformAccounts > 0) warnings.push(`该平台已有 ${platformAccounts} 个账号在册，同平台多开需谨慎`);
-  if (card && servicesPaidBy(cardId).length >= 3) warnings.push(`卡 ${card.name} 已为 ${servicesPaidBy(cardId).length} 个服务扣款，接近平台「一卡多号」风控线`);
-  if (email && servicesUsingEmail(emailId).length >= 3) warnings.push(`邮箱 ${email.name} 已注册 ${servicesUsingEmail(emailId).length} 个服务，权重过高`);
+  if (card && servicesPaidBy(items, cardId).length >= 3) warnings.push(`卡 ${card.name} 已为 ${servicesPaidBy(items, cardId).length} 个服务扣款，接近平台「一卡多号」风控线`);
+  if (email && servicesUsingEmail(items, emailId).length >= 3) warnings.push(`邮箱 ${email.name} 已注册 ${servicesUsingEmail(items, emailId).length} 个服务，权重过高`);
   if (card && card.group !== platform.region) warnings.push(`隔离冲突：所选卡属于「${GROUPS[card.group]}」，平台建议地区为「${GROUPS[platform.region]}」，跨组串用正是总览里标红的那类问题`);
   if (email && email.group !== platform.region && email.group !== "ME") warnings.push(`邮箱属于「${GROUPS[email.group]}」，与平台地区「${GROUPS[platform.region]}」不一致`);
   return {
     platformAccounts,
-    cardLoad: card ? servicesPaidBy(cardId).length : 0,
-    emailLoad: email ? servicesUsingEmail(emailId).length : 0,
+    cardLoad: card ? servicesPaidBy(items, cardId).length : 0,
+    emailLoad: email ? servicesUsingEmail(items, emailId).length : 0,
     warnings,
   };
 }
