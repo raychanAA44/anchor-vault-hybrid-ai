@@ -5,7 +5,7 @@ import {
   type VaultItem,
 } from "./data/sampleData";
 import { sanitize } from "./lib/sanitizer";
-import { askAssistant, isAiConfigured } from "./lib/ai";
+import { askAssistant, askOnDeviceOnly, isAiConfigured } from "./lib/ai";
 
 const esc = (s: string) => s.replace(/</g, "&lt;");
 const state = {
@@ -254,6 +254,7 @@ function renderDrawer() {
       <p class="small">短问答优先端侧 Gemini Nano；长文档自动转云端 Gemini。任何内容上云前，先经本地脱敏管道打码，并有硬闸门复查。</p>
       <div id="nano-status" class="small">端侧模型状态：检查中…</div>
       <button id="nano-btn" style="display:none">下载并启用端侧 Gemini Nano</button>
+      <button id="diag-btn" class="mini">端侧诊断（仅端侧，失败显示真实原因）</button>
       <textarea id="prompt">Summarise the key rule in this note: my demo card is 4111 1111 1111 1111, cvv: 123, contact demo.user@example.com, key sk-demoFAKEkey00000000 — the platform requires billing ZIP to match the bank record.</textarea>
       <button class="primary" id="ask-short">短问答（端侧优先）</button>
       <button id="ask-long">长文档分析（脱敏后上云）</button>
@@ -262,6 +263,7 @@ function renderDrawer() {
   $("#dr-close").addEventListener("click", () => { state.assistantOpen = false; renderDrawer(); });
   void checkNano();
   $("#nano-btn").addEventListener("click", () => { void downloadNano(); });
+  $("#diag-btn").addEventListener("click", () => { void runDiagnostic(); });
   $("#ask-short").addEventListener("click", () => {
     void runAssistant((document.querySelector<HTMLTextAreaElement>("#prompt")!).value);
   });
@@ -318,6 +320,29 @@ async function downloadNano() {
   } catch (err) {
     btn.disabled = false;
     el.textContent = `端侧模型状态：下载失败（${err instanceof Error ? err.message : String(err)}），可重试。`;
+  }
+}
+
+async function runDiagnostic() {
+  const out = document.querySelector<HTMLDivElement>("#ai-out")!;
+  const ta = document.querySelector<HTMLTextAreaElement>("#ai-in");
+  const raw = ta?.value.trim() || "Read this note and answer in one short sentence: what is the key rule? Note: the billing ZIP code must match the bank record.";
+  const preview = sanitize(raw);
+  out.innerHTML = `<p class="small">端侧诊断中（ONLY_ON_DEVICE，不回退云端）…</p>`;
+  try {
+    const text = await askOnDeviceOnly(preview.text);
+    out.innerHTML = `
+      <div class="card">
+        <div><span class="badge">diagnostic</span><span class="badge">ON_DEVICE</span></div>
+        <p class="small">端侧直连成功——Gemini Nano 在本机真实作答了。</p>
+        <pre>${esc(text)}</pre>
+      </div>`;
+  } catch (err) {
+    out.innerHTML = `
+      <div class="card warn">
+        <div class="title">端侧诊断失败，原始错误如下</div>
+        <pre>${esc(err instanceof Error ? `${err.name}: ${err.message}` : String(err))}</pre>
+      </div>`;
   }
 }
 
