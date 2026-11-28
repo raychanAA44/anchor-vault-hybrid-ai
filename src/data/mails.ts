@@ -20,31 +20,31 @@ export const MAILS: MailMsg[] = [
   {
     id: "m-1", box: "mail-ray", from: "OpenAI (demo)", subject: "Your receipt from OpenAI — ChatGPT Plus",
     time: "11-26 09:12", kind: "bill", platform: "OpenAI",
-    body: "演示邮件：ChatGPT Plus 月度订阅扣款成功，付款方式 Mercury Visa ····4829，下次扣款 2026-12-11。",
+    body: "Demo mail: ChatGPT Plus monthly charge succeeded on Mercury Visa ····4829; next charge 2026-12-11.",
   },
   {
     id: "m-2", box: "mail-ray", from: "AWS Notifications (demo)", subject: "Verify your email address to finish signing up",
     time: "11-25 22:40", kind: "verify", platform: "AWS",
-    body: "演示邮件：请在 24 小时内点击验证链接完成 AWS 账号注册；若非本人操作请忽略。",
+    body: "Demo mail: click the verification link within 24 hours to finish your AWS sign-up; ignore if this was not you.",
   },
   {
     id: "m-3", box: "mail-ray", from: "Google (demo)", subject: "Security alert: new sign-in on Windows",
     time: "11-25 08:03", kind: "security", platform: "Google One",
-    body: "演示邮件：你的 Google 账号在一台新的 Windows 设备上登录，地点 US-CA；如非本人请立即检查账号活动。",
+    body: "Demo mail: your Google account was signed in on a new Windows device in US-CA; if this was not you, review account activity now.",
   },
   {
     id: "m-4", box: "mail-ray", from: "Cloudflare (demo)", subject: "Workers usage report — November",
     time: "11-24 17:26", kind: "notice", platform: "Cloudflare",
-    body: "演示邮件：本月 Workers 请求量 1.2M，仍在免费层额度内，无需绑卡。",
+    body: "Demo mail: Workers usage this month is 1.2M requests, still within the free tier; no card required.",
   },
   {
     id: "m-5", box: "mail-jp", from: "Oracle Cloud (demo)", subject: "Action required: billing verification for your tenancy",
     time: "11-26 13:55", kind: "security", platform: "Oracle Cloud",
-    body: "演示邮件：你的租户需补充账单证明以完成扣款验证，工单 #OC-9941。",
+    body: "Demo mail: your tenancy needs a billing statement to complete verification, ticket #OC-9941.",
   },
   {
     id: "m-6", box: "mail-jp", from: "Wise (demo)", subject: "Your JPY balance statement is ready",
     time: "11-23 10:18", kind: "bill",
-    body: "演示邮件：日元账户 11 月对账单已生成，关联卡 Wise Master ····9910。",
+    body: "Demo mail: your November JPY statement is ready; linked card Wise Master ····9910.",
   },
 ];
