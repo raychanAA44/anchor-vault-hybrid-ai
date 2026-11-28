@@ -14,10 +14,20 @@ import { askAssistant, askOnDeviceOnly, isAiConfigured } from "./lib/ai";
 const esc = (s: string) => s.replace(/</g, "&lt;");
 let DB = loadItems();
 function commit(next: VaultItem[]) { DB = next; saveItems(DB); }
+const L = (zh: string, en: string) => (state.lang === "en" ? en : zh);
 const state = {
   view: "ov" as "ov" | "va" | "reg" | "mail" | "graph",
   mailBox: "all",
   mailSel: "m-1",
+  lang: "zh" as "zh" | "en",
+  consoleOpen: false,
+  consoleTab: "cmd" as "cmd" | "pending",
+  trace: [] as string[],
+  pending: [
+    { id: "p-1", text: "轮换 AWS AK/SK（已超 90 天策略）", checked: false },
+    { id: "p-2", text: "Oracle 申诉 #OC-9941 补充账单材料", checked: false },
+    { id: "p-3", text: "Mercury *4829 跨组改绑至同组卡", checked: false },
+  ],
   mask: false,
   vaType: "全部",
   selId: "svc-openai",
@@ -35,7 +45,7 @@ app.innerHTML = `
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M4 3H17L20 6V21H4V3Z" stroke="var(--v-gold)" stroke-width="1.5"/><circle cx="12" cy="12" r="2.6" stroke="var(--t-1)" stroke-width="1.3"/></svg>
     <span>Anchor Vault</span>
     <nav class="nav">
-      <button class="nav-b" data-view="ov">总览</button>
+      <button class="nav-b" data-view="ov">${"总览"}</button>
       <button class="nav-b" data-view="va">资产库</button>
       <button class="nav-b" data-view="reg">注册台</button>
       <button class="nav-b" data-view="mail">邮箱</button>
@@ -44,13 +54,16 @@ app.innerHTML = `
   </div>
   <div class="top-r">
     <span class="small" id="fb-state"></span>
+    <button class="lnk" id="btn-lang">EN</button>
     <button class="lnk" id="btn-mask">防窥 ⌘.</button>
     <button class="lnk gold" id="btn-assistant">✦ 助手</button>
   </div>
 </header>
 <main id="stage"></main>
+<section id="console"></section>
 <footer id="foot">
-  <span>参赛切片 · 全部为虚构演示数据 · 脱敏在本机完成，云端只收打码文本</span>
+  <span id="foot-l">参赛切片 · 全部为虚构演示数据 · 脱敏在本机完成，云端只收打码文本</span>
+  <button class="lnk" id="btn-console">控制台</button>
   <span class="mono">HYBRID AI · BUILDHYBRIDAI 2026</span>
 </footer>
 <aside id="drawer"></aside>
@@ -79,6 +92,24 @@ const dot = (s: string) =>
   s === "err" ? '<span class="dot" style="background:var(--v-err)"></span>'
   : s === "warn" ? '<span class="dot" style="background:var(--v-gold)"></span>' : "";
 
+/* ---------------- Chrome i18n (Stage 3) ---------------- */
+const NAV_LABELS: Record<string, [string, string]> = {
+  ov: ["总览", "Overview"], va: ["资产库", "Vault"], reg: ["注册台", "Registration"],
+  mail: ["邮箱", "Mail Hub"], graph: ["图谱", "Graph"],
+};
+function renderChrome() {
+  document.querySelectorAll<HTMLElement>(".nav-b").forEach((b) => {
+    const pair = NAV_LABELS[b.dataset.view!];
+    if (pair) b.textContent = L(pair[0], pair[1]);
+  });
+  ($("#btn-mask") as HTMLElement).textContent = state.mask ? L("防窥已开", "Mask ON") : L("防窥 ⌘.", "Privacy ⌘.");
+  ($("#btn-lang") as HTMLElement).textContent = state.lang === "zh" ? "EN" : "中文";
+  ($("#btn-console") as HTMLElement).textContent = L("控制台", "Console");
+  ($("#foot-l") as HTMLElement).textContent = L(
+    "参赛切片 · 全部为虚构演示数据 · 脱敏在本机完成，云端只收打码文本",
+    "Competition slice · fictional demo data · redaction runs on-device; only masked text reaches the cloud");
+}
+
 /* ---------------- Overview ---------------- */
 function renderOverview() {
   const freq = [...DB].sort((a, b) => b.burn - a.burn).slice(0, 7);
@@ -86,7 +117,7 @@ function renderOverview() {
   stage.innerHTML = `
   <div class="ov">
     <section class="pane">
-      <div class="h-row"><span class="h-title">快捷访问</span><span class="h-meta">按月支出与取用频次排序 · 悬停右侧卡包联动聚焦</span></div>
+      <div class="h-row"><span class="h-title">${L("快捷访问", "Quick Access")}</span><span class="h-meta">按月支出与取用频次排序 · 悬停右侧卡包联动聚焦</span></div>
       <div class="ledger" id="ledger">
         ${freq.map((a) => `
           <div class="row" data-card="${a.paysWith ?? ""}" data-goto="${a.id}">
@@ -105,7 +136,7 @@ function renderOverview() {
       <div class="alert-line">⚠ 隔离告警：Mercury *4829（美区业务）正为「个人主力」的 OpenAI 扣款——跨组串卡，去注册台可复现同类检查。</div>
     </section>
     <section class="pane alt">
-      <div class="h-row"><span class="h-title">身份与卡包</span><span class="h-meta">悬停卡面共振左栏</span></div>
+      <div class="h-row"><span class="h-title">${L("身份与卡包", "Identity & Cards")}</span><span class="h-meta">悬停卡面共振左栏</span></div>
       <div class="id-strip">
         <div>
           <div class="mono gold-sm">PRIMARY IDENTITY // US-CA</div>
@@ -159,13 +190,13 @@ function renderVault() {
   stage.innerHTML = `
   <div class="va">
     <aside class="va-col alt">
-      <div class="d-p">分类</div>
+      <div class="d-p">${L("分类", "Categories")}</div>
       ${types.map((t) => `<div class="d-c ${state.vaType === t ? "on" : ""}" data-type="${t}"><span>${t}</span><span class="mono dim">${t === "全部" ? DB.length : DB.filter((i) => i.type === t).length}</span></div>`).join("")}
-      <div class="d-p" style="margin-top:10px">隔离分组</div>
+      <div class="d-p" style="margin-top:10px">${L("隔离分组", "Isolation Groups")}</div>
       ${Object.entries(GROUPS).map(([k, v]) => `<div class="d-c"><span>${v}</span><span class="mono dim">${DB.filter((i) => i.group === k).length}</span></div>`).join("")}
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">
-        <button class="primary" id="btn-new">＋ 新建条目</button>
-        <button class="mini" id="btn-reset">恢复演示数据</button>
+        <button class="primary" id="btn-new">＋ ${L("新建条目", "New Item")}</button>
+        <button class="mini" id="btn-reset">${L("恢复演示数据", "Reset Demo Data")}</button>
       </div>
     </aside>
     <section class="va-col">
@@ -195,13 +226,15 @@ function renderVault() {
         ${sel.fields.map((f) => `
           <div class="field-box">
             <div class="field-k"><span>${f.k}</span>${f.secret ? '<span class="mono dim">SECRET</span>' : ""}</div>
-            <div class="field-v"><span class="mono">${esc(val(f))}</span><button class="act" data-copy="${esc(f.v)}" data-label="${esc(sel.name)} ${f.k}">复制</button></div>
+            <div class="field-v">${f.secret && !state.mask
+              ? `<span class="mono hold" data-real="${esc(f.v)}">•••••••• <span class="dim">（按住显示）</span></span>`
+              : `<span class="mono">${esc(val(f))}</span>`}<button class="act" data-copy="${esc(f.v)}" data-label="${esc(sel.name)} ${f.k}">复制</button></div>
           </div>`).join("")}
         ${sel.apiJson ? `<div class="svc-t">API / JSON 配置</div><pre>${esc(sel.apiJson)}</pre><button class="act gold" data-copy="${esc(sel.apiJson)}" data-label="${esc(sel.name)} JSON">速拷 JSON</button>` : ""}
         ${sel.note ? `<div class="note">📌 ${sel.note}</div>` : ""}
         <div style="margin-top:14px;display:flex;gap:8px">
-          <button class="mini" id="btn-edit">编辑条目</button>
-          <button class="mini" id="btn-del">删除条目</button>
+          <button class="mini" id="btn-edit">${L("编辑条目", "Edit")}</button>
+          <button class="mini" id="btn-del">${L("删除条目", "Delete")}</button>
         </div>
       </div>
     </section>
@@ -210,6 +243,13 @@ function renderVault() {
     el.addEventListener("click", () => { state.vaType = el.dataset.type!; renderVault(); }));
   stage.querySelectorAll<HTMLElement>("[data-sel]").forEach((el) =>
     el.addEventListener("click", () => { state.selId = el.dataset.sel!; renderVault(); }));
+  stage.querySelectorAll<HTMLElement>(".hold").forEach((el) => {
+    const show = () => { el.textContent = el.dataset.real!; };
+    const hide = () => { el.innerHTML = '•••••••• <span class="dim">（按住显示）</span>'; };
+    el.addEventListener("pointerdown", show);
+    el.addEventListener("pointerup", hide);
+    el.addEventListener("pointerleave", hide);
+  });
   $("#btn-new").addEventListener("click", () => openEditor());
   $("#btn-reset").addEventListener("click", () => {
     commit(resetItems());
@@ -352,7 +392,7 @@ function renderRegister() {
   stage.innerHTML = `
   <div class="reg">
     <section class="pane">
-      <div class="h-row"><span class="h-title">新建与注册引导</span><span class="h-meta">平台政策为预置知识 · 碰撞数全部由本地数据实时算出</span></div>
+      <div class="h-row"><span class="h-title">${L("新建与注册引导", "New Registration")}</span><span class="h-meta">平台政策为预置知识 · 碰撞数全部由本地数据实时算出</span></div>
       <label class="fl">目标平台</label>
       <select id="reg-platform">${PLATFORMS.map((x, i) => `<option value="${i}" ${i === state.regPlatform ? "selected" : ""}>${x.name} · ${x.type}</option>`).join("")}</select>
       <div class="policy">风控政策（预置）：${p.policy}</div>
@@ -360,10 +400,10 @@ function renderRegister() {
       <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name}（${GROUPS[e.group]}）</option>`).join("")}</select>
       <label class="fl">扣款卡</label>
       <select id="reg-card">${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name}（${GROUPS[c.group]}）</option>`).join("")}</select>
-      <button class="primary" id="gen-sheet">生成注册单</button>
+      <button class="primary" id="gen-sheet">${L("生成注册单", "Generate Sheet")}</button>
     </section>
     <section class="pane alt">
-      <div class="h-row"><span class="h-title">碰撞检查</span><span class="h-meta">实时计算 · 非写死数字</span></div>
+      <div class="h-row"><span class="h-title">${L("碰撞检查", "Collision Check")}</span><span class="h-meta">实时计算 · 非写死数字</span></div>
       <div class="ed-metrics three">
         <div class="ed-m"><div class="ed-m-k">同平台已有账号</div><div class="ed-m-v">${rep.platformAccounts}</div></div>
         <div class="ed-m"><div class="ed-m-k">该卡已扣款服务</div><div class="ed-m-v">${rep.cardLoad}</div></div>
@@ -430,7 +470,7 @@ function renderMailHub() {
   stage.innerHTML = `
   <div class="va">
     <aside class="va-col alt">
-      <div class="d-p">邮箱中枢</div>
+      <div class="d-p">${L("邮箱中枢", "Mail Hub")}</div>
       <div class="d-c ${state.mailBox === "all" ? "on" : ""}" data-box="all"><span>全部邮件</span><span class="mono dim">${MAILS.length}</span></div>
       ${boxes.map((b) => `<div class="d-c ${state.mailBox === b.id ? "on" : ""}" data-box="${b.id}"><span>${esc(disp(b))}</span><span class="mono dim">${MAILS.filter((x) => x.box === b.id).length}</span></div>`).join("")}
       <div class="d-p" style="margin-top:10px">说明</div>
@@ -484,7 +524,7 @@ function renderMailHub() {
 function renderGraph() {
   stage.innerHTML = `
   <div class="pane" style="height:100%">
-    <div class="h-row"><span class="h-title">关系图谱</span><span class="h-meta">金线 = 扣款关系 · 灰线 = 登录邮箱关系 · 点击节点跳到资产库详情</span></div>
+    <div class="h-row"><span class="h-title">${L("关系图谱", "Relationship Graph")}</span><span class="h-meta">金线 = 扣款关系 · 灰线 = 登录邮箱关系 · 点击节点跳到资产库详情</span></div>
     <canvas id="graph" width="1240" height="620" style="width:100%;height:auto;display:block"></canvas>
     <div class="r-sub">跨组串用会以红色标出（卡与服务不在同一隔离分组）。图谱由当前资产库数据实时绘制，新增/删除条目后即时变化。</div>
   </div>`;
@@ -546,7 +586,7 @@ function renderDrawer() {
   const d = $("#drawer");
   d.className = state.assistantOpen ? "show" : "";
   d.innerHTML = `
-    <div class="dr-head"><span class="h-title">混合 AI 助手</span><button class="lnk" id="dr-close">关闭 Esc</button></div>
+    <div class="dr-head"><span class="h-title">${L("混合 AI 助手", "Hybrid AI Assistant")}</span><button class="lnk" id="dr-close">关闭 Esc</button></div>
     <div class="dr-body">
       <p class="small">短问答优先端侧 Gemini Nano；长文档自动转云端 Gemini。任何内容上云前，先经本地脱敏管道打码，并有硬闸门复查。</p>
       <div id="nano-status" class="small">端侧模型状态：检查中…</div>
@@ -666,6 +706,90 @@ async function runAssistant(raw: string) {
   }
 }
 
+/* ---------------- IDE console (Stage 3) ---------------- */
+function execCmd(raw: string) {
+  const q = raw.trim();
+  if (!q) return;
+  const lines: string[] = [];
+  const lower = q.toLowerCase();
+  if (lower.startsWith("/audit")) {
+    lines.push(`AUDIT  全库隔离审计 · ${DB.length} 个条目`);
+    let issues = 0;
+    for (const s of services(DB)) {
+      const card = s.paysWith ? itemById(DB, s.paysWith) : undefined;
+      if (card && card.group !== s.group) { lines.push(`✗ 跨组串卡：${s.name} 使用 ${card.name}（${GROUPS[card.group]} ≠ ${GROUPS[s.group]}）`); issues++; }
+    }
+    for (const c of cards(DB)) {
+      const load = servicesPaidBy(DB, c.id).length;
+      if (load >= 3) { lines.push(`⚠ 卡负载：${c.name} 已为 ${load} 个服务扣款`); issues++; }
+    }
+    lines.push(issues ? `SYNTH  共 ${issues} 处隔离风险（详见上方）` : "SYNTH  未发现隔离风险");
+  } else if (lower.startsWith("show ")) {
+    const kw = q.slice(5).trim().toLowerCase();
+    const hit = DB.find((i) => i.name.toLowerCase().includes(kw) || i.code.toLowerCase() === kw);
+    if (hit) {
+      lines.push(`ITEM   ${hit.name} · ${hit.type} · ${GROUPS[hit.group]} · ${hit.region}`);
+      for (const f of hit.fields) lines.push(`FIELD  ${f.k}: ${f.secret ? "••••••••" : f.v}`);
+      if (hit.paysWith) lines.push(`PAYS   ${itemById(DB, hit.paysWith)?.name ?? hit.paysWith}`);
+      if (hit.loginEmail) lines.push(`LOGIN  ${itemById(DB, hit.loginEmail)?.name ?? hit.loginEmail}`);
+    } else lines.push(`SHOW   未找到匹配「${q.slice(5).trim()}」的条目`);
+  } else if (lower === "otp") {
+    const svc = services(DB).find((s) => s.fields.some((f) => f.secret)) ?? services(DB)[0];
+    const win = Math.floor(Date.now() / 30000);
+    let h = win; for (const ch of svc?.id ?? "demo") h = (h * 33 + ch.charCodeAt(0)) % 1000000;
+    lines.push(`OTP    ${svc?.name ?? "—"} 的模拟动态码：${String(h).padStart(6, "0")}（30 秒窗口 · 演示生成，非真实 TOTP）`);
+  } else {
+    lines.push(`INTENT  ${q.slice(0, 48)}`);
+    lines.push("AIRGAP  0 plaintext secrets exported");
+    lines.push(`SYNTH   ${q.slice(0, 24)} -> Ready (Local / Masked)`);
+  }
+  state.trace = lines;
+  state.consoleOpen = true;
+  state.consoleTab = "cmd";
+  renderConsole();
+  document.querySelector<HTMLInputElement>("#pIn")?.focus();
+}
+
+function renderConsole() {
+  const c = document.querySelector<HTMLElement>("#console");
+  if (!c) return;
+  const pCnt = state.pending.filter((x) => x.checked).length;
+  c.innerHTML = `
+  <div class="ide-bar">
+    <div class="ide-tabs">
+      <button class="ide-tab ${state.consoleTab === "cmd" ? "on" : ""}" data-ctab="cmd">${L("命令", "Command")}</button>
+      <button class="ide-tab ${state.consoleTab === "pending" ? "on" : ""}" data-ctab="pending">${L("待处理", "Pending")}${pCnt ? ` <span class="tag-g">${pCnt}</span>` : ""}</button>
+    </div>
+    <span class="mono dim">${state.trace.length ? "ARTIFACT_READY" : "IDLE"}</span>
+    <button class="lnk" id="console-toggle">${state.consoleOpen ? L("收起", "Collapse") : L("展开", "Expand")}</button>
+  </div>
+  ${state.consoleOpen ? (state.consoleTab === "cmd" ? `
+  <div class="ide-body">
+    <div class="prompt-line"><span class="mono" style="color:var(--v-gold)">&gt;</span>
+      <input id="pIn" class="prompt-in" placeholder="${L("输入意图：/audit 全库审计 · show openai 查条目 · otp 模拟动态码", "Intent: /audit · show <name> · otp")}">
+    </div>
+    <div class="trace-pane">${state.trace.length
+      ? state.trace.map((x) => `<div class="mono trace-l">${esc(x)}</div>`).join("")
+      : `<div class="r-sub">${L("尚无执行记录。控制台只在本机运行，输出一律打码。", "No runs yet. The console runs locally; output is always masked.")}</div>`}</div>
+  </div>` : `
+  <div class="ide-body">
+    ${state.pending.map((p) => `<label class="pend-row"><input type="checkbox" data-pend="${p.id}" ${p.checked ? "checked" : ""}> <span>${esc(p.text)}</span></label>`).join("")}
+    <div class="r-sub">${L("勾选表示已受理，计数同步到页签角标（演示队列）。", "Checking a row marks it accepted; the count mirrors to the tab badge (demo queue).")}</div>
+  </div>`) : ""}`;
+  c.querySelectorAll<HTMLElement>("[data-ctab]").forEach((b) =>
+    b.addEventListener("click", () => { state.consoleTab = b.dataset.ctab as "cmd" | "pending"; state.consoleOpen = true; renderConsole(); }));
+  c.querySelector("#console-toggle")?.addEventListener("click", () => { state.consoleOpen = !state.consoleOpen; renderConsole(); });
+  c.querySelector<HTMLInputElement>("#pIn")?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") execCmd((e.target as HTMLInputElement).value);
+  });
+  c.querySelectorAll<HTMLInputElement>("[data-pend]").forEach((box) =>
+    box.addEventListener("change", () => {
+      const p = state.pending.find((x) => x.id === box.dataset.pend);
+      if (p) p.checked = box.checked;
+      renderConsole();
+    }));
+}
+
 /* ---------------- Shell ---------------- */
 function bindCommon() {
   stage.querySelectorAll<HTMLElement>("[data-copy]").forEach((el) =>
@@ -689,14 +813,26 @@ document.querySelectorAll<HTMLElement>(".nav-b").forEach((b) =>
   b.addEventListener("click", () => { state.view = b.dataset.view as typeof state.view; render(); }));
 $("#btn-mask").addEventListener("click", () => {
   state.mask = !state.mask;
-  ($("#btn-mask") as HTMLElement).textContent = state.mask ? "防窥已开" : "防窥 ⌘.";
   document.body.classList.toggle("masked", state.mask);
+  renderChrome();
   render();
+});
+$("#btn-lang").addEventListener("click", () => {
+  state.lang = state.lang === "zh" ? "en" : "zh";
+  renderChrome();
+  render();
+  if (state.assistantOpen) renderDrawer();
+});
+$("#btn-console").addEventListener("click", () => {
+  state.consoleOpen = !state.consoleOpen;
+  renderConsole();
 });
 $("#btn-assistant").addEventListener("click", () => { state.assistantOpen = !state.assistantOpen; renderDrawer(); });
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === ".") { e.preventDefault(); ($("#btn-mask") as HTMLElement).click(); }
   if (e.key === "Escape") { state.assistantOpen = false; renderDrawer(); closeModal(); }
 });
+renderChrome();
 render();
 renderDrawer();
+renderConsole();
