@@ -86,3 +86,24 @@ export async function askAssistant(rawPrompt: string): Promise<AssistantResult> 
     configured: true,
   };
 }
+
+/**
+ * Diagnostic: ONLY_ON_DEVICE never falls back — it throws, exposing the real
+ * reason on-device inference is unavailable on this machine.
+ */
+export async function askOnDeviceOnly(sanitizedPrompt: string): Promise<string> {
+  const app = getFirebaseApp();
+  if (!app) throw new Error("Firebase not configured in this build.");
+  const ai = getAI(app, { backend: new GoogleAIBackend() });
+  const model = getGenerativeModel(ai, {
+    mode: InferenceMode.ONLY_ON_DEVICE,
+    onDeviceParams: {
+      createOptions: {
+        expectedInputs: [{ type: "text" }],
+        expectedOutputs: [{ type: "text", languages: ["en"] }],
+      },
+    },
+  });
+  const result = await model.generateContent(sanitizedPrompt);
+  return result.response.text();
+}
