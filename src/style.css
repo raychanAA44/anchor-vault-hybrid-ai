@@ -288,3 +288,16 @@ label.fl { display: block; font-size: 11.5px; color: var(--t-3); margin: 10px 0 
   .nav-b { padding: 6px 8px; }
   #foot { display: none; }
 }
+
+/* ---- Modal editor (Stage 1 CRUD) ---- */
+#modal { display: none; }
+#modal.show { display: block; }
+.m-back { position: fixed; inset: 0; background: rgba(5,4,3,.72); z-index: 60; overflow-y: auto; padding: 34px 16px; }
+.m-card { max-width: 560px; margin: 0 auto; background: var(--bg-1); border: 1px solid var(--l-g); border-radius: 4px; padding: 18px 20px 20px; }
+.m-card input, .m-card select { width: 100%; }
+.m-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.fr-row { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.fr-row .fr-k { flex: 0 0 110px; }
+.fr-row .fr-v { flex: 1; }
+.fr-lab { font-size: 11px; color: var(--t-3); display: flex; gap: 3px; align-items: center; white-space: nowrap; }
+.fr-lab input { width: auto; }
