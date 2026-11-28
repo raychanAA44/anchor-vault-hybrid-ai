@@ -20,7 +20,7 @@ import { getFirebaseApp } from "./firebaseConfig";
 import { planRoute, type RoutePlan } from "./router";
 import { sanitize, assertCloudSafe, type SanitizeResult } from "./sanitizer";
 
-export const CLOUD_MODEL = "gemini-2.5-flash-lite";
+export const CLOUD_MODEL = "gemini-3.5-flash-lite";
 
 export interface AssistantResult {
   answer: string;
