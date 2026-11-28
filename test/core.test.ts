@@ -23,7 +23,7 @@ test("router: long document goes cloud-only", () => {
 
 // ---- Stage 1: store operations + password generator ----
 import { addItem, updateItem, removeItem, genPassword, seedItems } from "../src/lib/store.ts";
-import { checkCollision, PLATFORMS } from "../src/data/sampleData.ts";
+import { checkCollision, PLATFORMS, ownershipIssueCount } from "../src/data/sampleData.ts";
 
 test("store: add/update/remove keep relations consistent", () => {
   const items = seedItems();
@@ -49,4 +49,10 @@ test("collision counts react to store changes", () => {
   const grown = addItem(items, { ...items.find((i) => i.id === "svc-openai")!, id: "svc-openai-2", name: "OpenAI · Second" });
   const after = checkCollision(grown, PLATFORMS[1], "mail-ray", "card-4829");
   assert.equal(after.platformAccounts, before.platformAccounts + 1);
+});
+
+test("ownership issue count: one definition for header and audit (seed = 3)", () => {
+  const items = seedItems();
+  // 2 cross-group mismatches (OpenAI, Google AI Pro on a US card) + 1 overloaded card (Mercury pays for 3)
+  assert.equal(ownershipIssueCount(items), 3);
 });
