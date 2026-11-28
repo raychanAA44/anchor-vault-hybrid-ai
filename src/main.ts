@@ -1,15 +1,23 @@
 import "./style.css";
 import {
-  ITEMS, GROUPS, PLATFORMS, SAMPLE_POLICY_TEXT,
-  itemById, cards, emails, services, servicesPaidBy, checkCollision,
+  GROUPS, PLATFORMS, SAMPLE_POLICY_TEXT,
+  itemById, cards, emails, services, servicesPaidBy, servicesUsingEmail, checkCollision,
   type VaultItem,
 } from "./data/sampleData";
+import {
+  loadItems, saveItems, resetItems, addItem, updateItem, removeItem, newItemId, genPassword,
+} from "./lib/store";
 import { sanitize } from "./lib/sanitizer";
+import { MAILS } from "./data/mails";
 import { askAssistant, askOnDeviceOnly, isAiConfigured } from "./lib/ai";
 
 const esc = (s: string) => s.replace(/</g, "&lt;");
+let DB = loadItems();
+function commit(next: VaultItem[]) { DB = next; saveItems(DB); }
 const state = {
-  view: "ov" as "ov" | "va" | "reg",
+  view: "ov" as "ov" | "va" | "reg" | "mail" | "graph",
+  mailBox: "all",
+  mailSel: "m-1",
   mask: false,
   vaType: "全部",
   selId: "svc-openai",
@@ -30,6 +38,8 @@ app.innerHTML = `
       <button class="nav-b" data-view="ov">总览</button>
       <button class="nav-b" data-view="va">资产库</button>
       <button class="nav-b" data-view="reg">注册台</button>
+      <button class="nav-b" data-view="mail">邮箱</button>
+      <button class="nav-b" data-view="graph">图谱</button>
     </nav>
   </div>
   <div class="top-r">
@@ -44,6 +54,7 @@ app.innerHTML = `
   <span class="mono">HYBRID AI · BUILDHYBRIDAI 2026</span>
 </footer>
 <aside id="drawer"></aside>
+<div id="modal"></div>
 <div id="toast"></div>`;
 
 const $ = (s: string) => document.querySelector(s)!;
@@ -70,8 +81,8 @@ const dot = (s: string) =>
 
 /* ---------------- Overview ---------------- */
 function renderOverview() {
-  const freq = [...ITEMS].sort((a, b) => b.burn - a.burn).slice(0, 7);
-  const identity = itemById("id-ray")!;
+  const freq = [...DB].sort((a, b) => b.burn - a.burn).slice(0, 7);
+  const identity = itemById(DB, "id-ray")!;
   stage.innerHTML = `
   <div class="ov">
     <section class="pane">
@@ -107,8 +118,8 @@ function renderOverview() {
         </div>
       </div>
       <div class="card-deck">
-        ${cards().map((c) => {
-          const load = servicesPaidBy(c.id);
+        ${cards(DB).map((c) => {
+          const load = servicesPaidBy(DB, c.id);
           const conflict = load.some((s) => s.group !== c.group);
           return `
           <div class="m-card" data-deck="${c.id}">
@@ -140,18 +151,22 @@ function resonate(cardId: string | null) {
 
 /* ---------------- Vault ---------------- */
 function renderVault() {
-  const types = ["全部", ...Array.from(new Set(ITEMS.map((i) => i.type)))];
-  const list = ITEMS.filter((i) => state.vaType === "全部" || i.type === state.vaType);
-  const sel = itemById(state.selId) ?? list[0] ?? ITEMS[0];
-  const totalBurn = ITEMS.reduce((s, a) => s + a.burn, 0);
-  const errN = ITEMS.filter((i) => i.status === "err").length;
+  const types = ["全部", ...Array.from(new Set(DB.map((i) => i.type)))];
+  const list = DB.filter((i) => state.vaType === "全部" || i.type === state.vaType);
+  const sel = itemById(DB, state.selId) ?? list[0] ?? DB[0];
+  const totalBurn = DB.reduce((s, a) => s + a.burn, 0);
+  const errN = DB.filter((i) => i.status === "err").length;
   stage.innerHTML = `
   <div class="va">
     <aside class="va-col alt">
       <div class="d-p">分类</div>
-      ${types.map((t) => `<div class="d-c ${state.vaType === t ? "on" : ""}" data-type="${t}"><span>${t}</span><span class="mono dim">${t === "全部" ? ITEMS.length : ITEMS.filter((i) => i.type === t).length}</span></div>`).join("")}
+      ${types.map((t) => `<div class="d-c ${state.vaType === t ? "on" : ""}" data-type="${t}"><span>${t}</span><span class="mono dim">${t === "全部" ? DB.length : DB.filter((i) => i.type === t).length}</span></div>`).join("")}
       <div class="d-p" style="margin-top:10px">隔离分组</div>
-      ${Object.entries(GROUPS).map(([k, v]) => `<div class="d-c"><span>${v}</span><span class="mono dim">${ITEMS.filter((i) => i.group === k).length}</span></div>`).join("")}
+      ${Object.entries(GROUPS).map(([k, v]) => `<div class="d-c"><span>${v}</span><span class="mono dim">${DB.filter((i) => i.group === k).length}</span></div>`).join("")}
+      <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">
+        <button class="primary" id="btn-new">＋ 新建条目</button>
+        <button class="mini" id="btn-reset">恢复演示数据</button>
+      </div>
     </aside>
     <section class="va-col">
       <div class="list-head"><span class="h-title">${state.vaType}</span><span class="h-meta">${list.length} 项</span></div>
@@ -169,7 +184,7 @@ function renderVault() {
     </section>
     <section class="va-col detail">
       <div class="ed-metrics">
-        <div class="ed-m"><div class="ed-m-k">条目总量</div><div class="ed-m-v">${ITEMS.length}</div></div>
+        <div class="ed-m"><div class="ed-m-k">条目总量</div><div class="ed-m-v">${DB.length}</div></div>
         <div class="ed-m"><div class="ed-m-k">月度支出折算</div><div class="ed-m-v" style="color:var(--v-gold)">$${totalBurn}</div></div>
         <div class="ed-m"><div class="ed-m-k">隔离异常</div><div class="ed-m-v" style="color:var(--v-err)">0${errN}</div></div>
       </div>
@@ -184,6 +199,10 @@ function renderVault() {
           </div>`).join("")}
         ${sel.apiJson ? `<div class="svc-t">API / JSON 配置</div><pre>${esc(sel.apiJson)}</pre><button class="act gold" data-copy="${esc(sel.apiJson)}" data-label="${esc(sel.name)} JSON">速拷 JSON</button>` : ""}
         ${sel.note ? `<div class="note">📌 ${sel.note}</div>` : ""}
+        <div style="margin-top:14px;display:flex;gap:8px">
+          <button class="mini" id="btn-edit">编辑条目</button>
+          <button class="mini" id="btn-del">删除条目</button>
+        </div>
       </div>
     </section>
   </div>`;
@@ -191,13 +210,145 @@ function renderVault() {
     el.addEventListener("click", () => { state.vaType = el.dataset.type!; renderVault(); }));
   stage.querySelectorAll<HTMLElement>("[data-sel]").forEach((el) =>
     el.addEventListener("click", () => { state.selId = el.dataset.sel!; renderVault(); }));
+  $("#btn-new").addEventListener("click", () => openEditor());
+  $("#btn-reset").addEventListener("click", () => {
+    commit(resetItems());
+    state.selId = "svc-openai";
+    toast("已恢复演示数据");
+    renderVault();
+  });
+  $("#btn-edit").addEventListener("click", () => openEditor(sel));
+  $("#btn-del").addEventListener("click", (e) => {
+    const b = e.currentTarget as HTMLButtonElement;
+    if (b.dataset.arm) {
+      commit(removeItem(DB, sel.id));
+      state.selId = DB[0]?.id ?? "";
+      toast(`已删除 ${sel.name}`);
+      renderVault();
+    } else {
+      b.dataset.arm = "1";
+      b.textContent = "再点一次确认删除";
+    }
+  });
   bindCommon();
+}
+
+/* ---------------- Item editor (CRUD, Stage 1) ---------------- */
+const ITEM_TYPES = ["身份", "银行卡", "邮箱", "手机卡", "账号与订阅", "服务器与节点"];
+let editFields: { k: string; v: string; secret: boolean }[] = [];
+
+function closeModal() {
+  const m = $("#modal");
+  m.classList.remove("show");
+  m.innerHTML = "";
+}
+function syncFieldsFromDom() {
+  const rows = document.querySelectorAll<HTMLElement>(".fr-row");
+  if (!rows.length) return;
+  editFields = Array.from(rows).map((r) => ({
+    k: (r.querySelector(".fr-k") as HTMLInputElement).value,
+    v: (r.querySelector(".fr-v") as HTMLInputElement).value,
+    secret: (r.querySelector(".fr-s") as HTMLInputElement).checked,
+  }));
+}
+function fieldRowsHtml() {
+  return editFields.map((f, i) => `
+    <div class="fr-row">
+      <input class="fr-k" value="${esc(f.k)}" placeholder="字段名">
+      <input class="fr-v" value="${esc(f.v)}" placeholder="值">
+      <label class="fr-lab"><input type="checkbox" class="fr-s" ${f.secret ? "checked" : ""}> 密</label>
+      <button class="mini" data-fdel="${i}">✕</button>
+    </div>`).join("");
+}
+function openEditor(existing?: VaultItem) {
+  const it: VaultItem = existing ?? {
+    id: newItemId("item"), cat: "service", type: "账号与订阅", name: "", mask: "新条目",
+    subtitle: "", code: "NW", group: "US", region: "US-CA", status: "ok", burn: 0, fields: [],
+  };
+  editFields = it.fields.map((f) => ({ k: f.k, v: f.v, secret: !!f.secret }));
+  const m = $("#modal");
+  m.innerHTML = `
+  <div class="m-back">
+    <div class="m-card">
+      <div class="h-row"><span class="h-title">${existing ? "编辑条目" : "新建条目"}</span><button class="lnk" id="m-close">关闭 Esc</button></div>
+      <label class="fl">名称</label>
+      <input id="f-name" value="${esc(it.name)}" placeholder="如 OpenAI · 主力账号">
+      <div class="m-grid">
+        <div><label class="fl">类型</label>
+          <select id="f-type">${ITEM_TYPES.map((t) => `<option ${t === it.type ? "selected" : ""}>${t}</option>`).join("")}</select></div>
+        <div><label class="fl">隔离分组</label>
+          <select id="f-group">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${k === it.group ? "selected" : ""}>${v}</option>`).join("")}</select></div>
+        <div><label class="fl">地区</label><input id="f-region" value="${esc(it.region)}" placeholder="US-CA"></div>
+        <div><label class="fl">状态</label>
+          <select id="f-status">${["ok", "warn", "err"].map((s) => `<option ${s === it.status ? "selected" : ""}>${s}</option>`).join("")}</select></div>
+      </div>
+      <label class="fl">副标题</label>
+      <input id="f-sub" value="${esc(it.subtitle)}" placeholder="一句话说明">
+      <label class="fl">月支出（USD，0 = 无）</label>
+      <input id="f-burn" type="number" min="0" value="${it.burn}">
+      <div id="svc-links">
+        <label class="fl">扣款卡（仅服务类）</label>
+        <select id="f-card"><option value="">— 未绑卡 —</option>${cards(DB).map((c) => `<option value="${c.id}" ${c.id === it.paysWith ? "selected" : ""}>${c.name}</option>`).join("")}</select>
+        <label class="fl">登录邮箱（仅服务类）</label>
+        <select id="f-email"><option value="">— 未绑定 —</option>${emails(DB).map((e) => `<option value="${e.id}" ${e.id === it.loginEmail ? "selected" : ""}>${e.name}</option>`).join("")}</select>
+      </div>
+      <label class="fl">字段（卡号、密码、套餐…）</label>
+      <div id="f-rows">${fieldRowsHtml()}</div>
+      <button class="mini" id="f-add">＋ 添加字段</button>
+      <label class="fl">备注</label>
+      <input id="f-note" value="${esc(it.note ?? "")}" placeholder="可选">
+      <div style="margin-top:16px;display:flex;gap:8px">
+        <button class="primary" id="m-save">保存到资产库（本地持久化）</button>
+        <button class="mini" id="m-cancel">取消</button>
+      </div>
+    </div>
+  </div>`;
+  m.classList.add("show");
+  const rerenderRows = () => { syncFieldsFromDom(); $("#f-rows").innerHTML = fieldRowsHtml(); bindRowDel(); };
+  const bindRowDel = () => document.querySelectorAll<HTMLElement>("[data-fdel]").forEach((b) =>
+    b.addEventListener("click", () => { syncFieldsFromDom(); editFields.splice(Number(b.dataset.fdel), 1); $("#f-rows").innerHTML = fieldRowsHtml(); bindRowDel(); }));
+  bindRowDel();
+  $("#f-add").addEventListener("click", () => { editFields.push({ k: "", v: "", secret: false }); rerenderRows(); });
+  $("#m-close").addEventListener("click", closeModal);
+  $("#m-cancel").addEventListener("click", closeModal);
+  $("#m-save").addEventListener("click", () => {
+    syncFieldsFromDom();
+    const type = ($("#f-type") as HTMLSelectElement).value as VaultItem["type"];
+    const isSvc = type === "账号与订阅" || type === "服务器与节点";
+    const name = ($("#f-name") as HTMLInputElement).value.trim() || "未命名条目";
+    const out: VaultItem = {
+      ...it,
+      name,
+      type,
+      cat: isSvc ? "service" : "profile",
+      group: ($("#f-group") as HTMLSelectElement).value as VaultItem["group"],
+      region: ($("#f-region") as HTMLInputElement).value.trim() || "US-CA",
+      status: ($("#f-status") as HTMLSelectElement).value as VaultItem["status"],
+      subtitle: ($("#f-sub") as HTMLInputElement).value.trim(),
+      burn: Math.max(0, Number(($("#f-burn") as HTMLInputElement).value) || 0),
+      fields: editFields.filter((f) => f.k.trim()),
+      note: ($("#f-note") as HTMLInputElement).value.trim() || undefined,
+      mask: existing ? it.mask : `${type} · ${name.slice(0, 6)}`,
+      code: existing ? it.code : (name.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "NW"),
+    };
+    if (isSvc) {
+      const pc = ($("#f-card") as HTMLSelectElement).value;
+      const le = ($("#f-email") as HTMLSelectElement).value;
+      if (pc) out.paysWith = pc; else delete out.paysWith;
+      if (le) out.loginEmail = le; else delete out.loginEmail;
+    }
+    commit(existing ? updateItem(DB, out) : addItem(DB, out));
+    state.selId = out.id;
+    closeModal();
+    toast(existing ? "已保存修改" : "新条目已存入资产库");
+    renderVault();
+  });
 }
 
 /* ---------------- Registration desk ---------------- */
 function renderRegister() {
   const p = PLATFORMS[state.regPlatform];
-  const rep = checkCollision(p, state.regEmail, state.regCard);
+  const rep = checkCollision(DB, p, state.regEmail, state.regCard);
   stage.innerHTML = `
   <div class="reg">
     <section class="pane">
@@ -206,9 +357,9 @@ function renderRegister() {
       <select id="reg-platform">${PLATFORMS.map((x, i) => `<option value="${i}" ${i === state.regPlatform ? "selected" : ""}>${x.name} · ${x.type}</option>`).join("")}</select>
       <div class="policy">风控政策（预置）：${p.policy}</div>
       <label class="fl">注册邮箱</label>
-      <select id="reg-email">${emails().map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name}（${GROUPS[e.group]}）</option>`).join("")}</select>
+      <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name}（${GROUPS[e.group]}）</option>`).join("")}</select>
       <label class="fl">扣款卡</label>
-      <select id="reg-card">${cards().map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name}（${GROUPS[c.group]}）</option>`).join("")}</select>
+      <select id="reg-card">${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name}（${GROUPS[c.group]}）</option>`).join("")}</select>
       <button class="primary" id="gen-sheet">生成注册单</button>
     </section>
     <section class="pane alt">
@@ -228,8 +379,9 @@ function renderRegister() {
   $("#reg-email").addEventListener("change", (e) => { state.regEmail = (e.target as HTMLSelectElement).value; state.sheet = ""; renderRegister(); });
   $("#reg-card").addEventListener("change", (e) => { state.regCard = (e.target as HTMLSelectElement).value; state.sheet = ""; renderRegister(); });
   $("#gen-sheet").addEventListener("click", () => {
-    const em = itemById(state.regEmail)!;
-    const cd = itemById(state.regCard)!;
+    const em = itemById(DB, state.regEmail)!;
+    const cd = itemById(DB, state.regCard)!;
+    const pwd = genPassword(p.name);
     state.sheet = `
       <div class="sheet-card">
         <div class="mono gold-sm">REGISTRATION SHEET // ${p.name}</div>
@@ -237,11 +389,156 @@ function renderRegister() {
         <div class="field-box"><div class="field-k"><span>注册邮箱</span></div><div class="field-v"><span class="mono">${esc(em.fields[0].v)}</span><button class="act" data-copy="${esc(em.fields[0].v)}" data-label="注册邮箱">复制</button></div></div>
         <div class="field-box"><div class="field-k"><span>扣款卡</span></div><div class="field-v"><span class="mono">${esc(cd.fields[0].v)}</span><button class="act" data-copy="${esc(cd.fields[0].v)}" data-label="卡号">复制</button></div></div>
         <div class="field-box"><div class="field-k"><span>账单邮编（须与银行记录一致）</span></div><div class="field-v"><span class="mono">${esc(cd.fields[4].v)}</span><button class="act" data-copy="${esc(cd.fields[4].v)}" data-label="账单邮编">复制</button></div></div>
+        <div class="field-box"><div class="field-k"><span>建议密码（按平台名派生，可复现）</span></div><div class="field-v"><span class="mono">${pwd}</span><button class="act" data-copy="${pwd}" data-label="建议密码">复制</button></div></div>
         <div class="r-sub">清单：备妥实体手机号接收验证码 · 注册 IP 地区与账单地址一致 · 完成后把新条目归入「${GROUPS[p.region]}」。</div>
+        <button class="primary" id="commit-reg" data-pwd="${pwd}">注册完成 → 存入资产库</button>
       </div>`;
     renderRegister();
+    document.querySelector("#commit-reg")?.addEventListener("click", (e) => {
+      const genPwd = (e.currentTarget as HTMLElement).dataset.pwd!;
+      const item: VaultItem = {
+        id: newItemId("svc"), cat: "service", type: "账号与订阅",
+        name: `${p.name} · 新账号`, mask: `服务 · ${p.name.slice(0, 4)}`,
+        subtitle: `${p.type} · 刚通过注册台落库`, code: p.name.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "NW",
+        group: p.region, region: p.region === "JP" ? "JP-TYO" : "US-CA", status: "ok", burn: 0,
+        paysWith: state.regCard, loginEmail: state.regEmail,
+        fields: [
+          { k: "登录邮箱", v: em.fields[0].v },
+          { k: "密码", v: genPwd, secret: true },
+          { k: "套餐", v: "新注册 · 待完善" },
+        ],
+        note: "由注册台生成并落库（本地持久化）",
+      };
+      commit(addItem(DB, item));
+      state.selId = item.id;
+      state.sheet = `<div class="ok-line">✓ 已存入资产库：${esc(item.name)}（归入「${GROUPS[p.region]}」，碰撞数已刷新）。去资产库可查看/编辑。</div>`;
+      toast("新账号已存入资产库");
+      renderRegister();
+    });
   });
   bindCommon();
+}
+
+/* ---------------- Mail Hub (Stage 2) ---------------- */
+const MAIL_KIND: Record<string, string> = { verify: "验证", bill: "账单", security: "安全", notice: "通知" };
+function renderMailHub() {
+  const boxes = emails(DB);
+  const list = MAILS.filter((x) => state.mailBox === "all" || x.box === state.mailBox);
+  const sel = list.find((x) => x.id === state.mailSel) ?? list[0];
+  const selBox = sel ? itemById(DB, sel.box) : undefined;
+  const bound = selBox ? servicesUsingEmail(DB, selBox.id) : [];
+  stage.innerHTML = `
+  <div class="va">
+    <aside class="va-col alt">
+      <div class="d-p">邮箱中枢</div>
+      <div class="d-c ${state.mailBox === "all" ? "on" : ""}" data-box="all"><span>全部邮件</span><span class="mono dim">${MAILS.length}</span></div>
+      ${boxes.map((b) => `<div class="d-c ${state.mailBox === b.id ? "on" : ""}" data-box="${b.id}"><span>${esc(disp(b))}</span><span class="mono dim">${MAILS.filter((x) => x.box === b.id).length}</span></div>`).join("")}
+      <div class="d-p" style="margin-top:10px">说明</div>
+      <div class="r-sub" style="padding:0 10px">邮箱是注册关系的枢纽：每个服务都登记了登录邮箱，验证/账单/安全邮件按邮箱归集，可从邮件直接起草一次注册。</div>
+    </aside>
+    <section class="va-col">
+      <div class="list-head"><span class="h-title">邮件</span><span class="h-meta">${list.length} 封 · 演示数据</span></div>
+      <div class="item-scroll">
+        ${list.map((x) => `
+          <div class="row ${sel?.id === x.id ? "cur" : ""}" data-mail="${x.id}">
+            <span class="monogram">${MAIL_KIND[x.kind]}</span>
+            <div style="min-width:0">
+              <div class="r-name">${esc(x.subject)}</div>
+              <div class="r-sub">${esc(x.from)} · ${x.time}</div>
+            </div>
+          </div>`).join("") || '<div class="r-sub" style="padding:12px">该邮箱暂无邮件</div>'}
+      </div>
+    </section>
+    <section class="va-col detail">
+      ${sel ? `
+      <div class="detail-body">
+        <div class="mono gold-sm">${MAIL_KIND[sel.kind]} // ${esc(selBox?.name ?? "")}</div>
+        <div class="d-name" style="font-size:19px">${esc(sel.subject)}</div>
+        <div class="r-sub" style="margin-bottom:12px">${esc(sel.from)} · ${sel.time}</div>
+        <div class="note" style="text-align:left">${esc(sel.body)}</div>
+        <div class="svc-t">该邮箱绑定的服务（${bound.length}）</div>
+        ${bound.map((a) => `<div class="row" data-goto="${a.id}"><span class="monogram">${a.code}</span><div><div class="r-name">${esc(disp(a))}</div><div class="r-sub">${GROUPS[a.group]} · ${a.subtitle}</div></div></div>`).join("") || '<div class="r-sub">暂无绑定服务</div>'}
+        ${sel.platform ? `<button class="primary" id="draft-reg">从这封邮件起草注册 → ${esc(sel.platform)}</button>` : ""}
+      </div>` : '<div class="detail-body"><div class="r-sub">没有可显示的邮件</div></div>'}
+    </section>
+  </div>`;
+  stage.querySelectorAll<HTMLElement>("[data-box]").forEach((el) =>
+    el.addEventListener("click", () => { state.mailBox = el.dataset.box!; renderMailHub(); }));
+  stage.querySelectorAll<HTMLElement>("[data-mail]").forEach((el) =>
+    el.addEventListener("click", () => { state.mailSel = el.dataset.mail!; renderMailHub(); }));
+  const draft = document.querySelector("#draft-reg");
+  if (draft && sel?.platform) draft.addEventListener("click", () => {
+    const idx = PLATFORMS.findIndex((x) => x.name === sel.platform);
+    if (idx >= 0) state.regPlatform = idx;
+    state.regEmail = sel.box;
+    state.sheet = "";
+    state.view = "reg";
+    syncNav();
+    renderRegister();
+    toast(`已按邮件起草：${sel.platform} 注册单`);
+  });
+  bindCommon();
+}
+
+/* ---------------- Relationship graph (Stage 2) ---------------- */
+function renderGraph() {
+  stage.innerHTML = `
+  <div class="pane" style="height:100%">
+    <div class="h-row"><span class="h-title">关系图谱</span><span class="h-meta">金线 = 扣款关系 · 灰线 = 登录邮箱关系 · 点击节点跳到资产库详情</span></div>
+    <canvas id="graph" width="1240" height="620" style="width:100%;height:auto;display:block"></canvas>
+    <div class="r-sub">跨组串用会以红色标出（卡与服务不在同一隔离分组）。图谱由当前资产库数据实时绘制，新增/删除条目后即时变化。</div>
+  </div>`;
+  const cv = document.querySelector<HTMLCanvasElement>("#graph")!;
+  const ctx = cv.getContext("2d")!;
+  const W = cv.width, H = cv.height;
+  const profiles = DB.filter((i) => i.cat === "profile");
+  const svcs = services(DB);
+  interface Pt { id: string; x: number; y: number; r: number; label: string; sub: string; svc: boolean }
+  const pts: Pt[] = [];
+  profiles.forEach((it, i) => {
+    const a = (i / Math.max(1, profiles.length)) * Math.PI * 2 - Math.PI / 2;
+    pts.push({ id: it.id, x: W / 2 + Math.cos(a) * 190, y: H / 2 + Math.sin(a) * 120, r: 26, label: it.code, sub: it.name, svc: false });
+  });
+  svcs.forEach((it, i) => {
+    const a = (i / Math.max(1, svcs.length)) * Math.PI * 2 - Math.PI / 2 + 0.35;
+    pts.push({ id: it.id, x: W / 2 + Math.cos(a) * 470, y: H / 2 + Math.sin(a) * 235, r: 22, label: it.code, sub: it.name, svc: true });
+  });
+  const byId = new Map(pts.map((p) => [p.id, p]));
+  const gold = getComputedStyle(document.documentElement).getPropertyValue("--v-gold").trim() || "#CAA862";
+  ctx.clearRect(0, 0, W, H);
+  // edges
+  for (const s of svcs) {
+    const sp = byId.get(s.id)!;
+    const draw = (targetId: string | undefined, color: string, width: number) => {
+      if (!targetId) return;
+      const tp = byId.get(targetId);
+      if (!tp) return;
+      ctx.strokeStyle = color; ctx.lineWidth = width;
+      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(tp.x, tp.y); ctx.stroke();
+    };
+    const card = s.paysWith ? itemById(DB, s.paysWith) : undefined;
+    draw(s.paysWith, card && card.group !== s.group ? "#C0453A" : gold, 2);
+    draw(s.loginEmail, "rgba(160,150,135,.45)", 1.2);
+  }
+  // nodes
+  for (const p of pts) {
+    const it = itemById(DB, p.id)!;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fillStyle = p.svc ? "rgba(202,168,98,.12)" : "rgba(202,168,98,.22)";
+    ctx.fill();
+    ctx.strokeStyle = it.status === "err" ? "#C0453A" : gold; ctx.lineWidth = 1.4; ctx.stroke();
+    ctx.fillStyle = "#E8E2D5"; ctx.font = "bold 13px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
+    ctx.fillText(p.label, p.x, p.y + 4);
+    ctx.font = "11px sans-serif"; ctx.fillStyle = "rgba(232,226,213,.75)";
+    ctx.fillText(p.sub.length > 16 ? p.sub.slice(0, 16) + "…" : p.sub, p.x, p.y + p.r + 14);
+  }
+  cv.addEventListener("click", (e) => {
+    const rect = cv.getBoundingClientRect();
+    const x = ((e.clientX - rect.left) / rect.width) * W;
+    const y = ((e.clientY - rect.top) / rect.height) * H;
+    const hit = pts.find((p) => Math.hypot(p.x - x, p.y - y) <= p.r + 6);
+    if (hit) { state.view = "va"; state.selId = hit.id; syncNav(); renderVault(); }
+  });
 }
 
 /* ---------------- Assistant drawer (Firebase AI Logic hybrid) ---------------- */
@@ -384,7 +681,9 @@ function render() {
   syncNav();
   if (state.view === "ov") renderOverview();
   else if (state.view === "va") renderVault();
-  else renderRegister();
+  else if (state.view === "reg") renderRegister();
+  else if (state.view === "mail") renderMailHub();
+  else renderGraph();
 }
 document.querySelectorAll<HTMLElement>(".nav-b").forEach((b) =>
   b.addEventListener("click", () => { state.view = b.dataset.view as typeof state.view; render(); }));
@@ -397,7 +696,7 @@ $("#btn-mask").addEventListener("click", () => {
 $("#btn-assistant").addEventListener("click", () => { state.assistantOpen = !state.assistantOpen; renderDrawer(); });
 window.addEventListener("keydown", (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === ".") { e.preventDefault(); ($("#btn-mask") as HTMLElement).click(); }
-  if (e.key === "Escape") { state.assistantOpen = false; renderDrawer(); }
+  if (e.key === "Escape") { state.assistantOpen = false; renderDrawer(); closeModal(); }
 });
 render();
 renderDrawer();
