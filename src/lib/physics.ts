@@ -38,6 +38,12 @@ export function stepPhysics(nodes: PhysNode[], links: PhysLink[], w: number, h: 
     if (n === pinned) continue;
     n.vx += ((w / 2 - n.x) * PHYS.centre) / n.m;
     n.vy += ((h / 2 - n.y) * PHYS.centre) / n.m;
+    // Soft bounds: keep nodes (and their labels) inside the canvas.
+    const M = 34;
+    if (n.x < M) n.vx += (M - n.x) * 0.02;
+    if (n.x > w - M) n.vx -= (n.x - (w - M)) * 0.02;
+    if (n.y < M) n.vy += (M - n.y) * 0.02;
+    if (n.y > h - M) n.vy -= (n.y - (h - M)) * 0.02;
     n.vx *= PHYS.damping; n.vy *= PHYS.damping;
     // Velocity clamp: prevents the explosive swing seen when a node that
     // was pinned (dragged) is released into a stretched spring network.
