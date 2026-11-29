@@ -7,12 +7,26 @@
  * Pure array operations are exported separately so they can be unit-tested
  * without a DOM.
  */
-import { ITEMS, type VaultItem } from "../data/sampleData.ts";
+import { ITEMS, DEFAULT_GROUPS, type VaultItem, type GroupDef } from "../data/sampleData.ts";
+
+/** Materialise the many-to-many arrays from the legacy single-value mirrors
+ *  (and keep the mirrors in sync) so every consumer can rely on them. */
+export function normalizeItem(it: VaultItem): VaultItem {
+  const out = { ...it };
+  if (!out.payCards) out.payCards = out.paysWith ? [{ id: out.paysWith, role: "primary" as const }] : [];
+  if (!out.loginEmails) out.loginEmails = out.loginEmail ? [out.loginEmail] : [];
+  if (!out.phoneIds) out.phoneIds = [];
+  const prim = out.payCards.find((p) => p.role === "primary") ?? out.payCards[0];
+  if (prim) out.paysWith = prim.id; else delete out.paysWith;
+  if (out.loginEmails[0]) out.loginEmail = out.loginEmails[0]; else delete out.loginEmail;
+  return out;
+}
+export const normalizeItems = (items: VaultItem[]) => items.map(normalizeItem);
 
 const KEY = "anchor-vault-items-v2";
 
 export function seedItems(): VaultItem[] {
-  return JSON.parse(JSON.stringify(ITEMS)) as VaultItem[];
+  return normalizeItems(JSON.parse(JSON.stringify(ITEMS)) as VaultItem[]);
 }
 
 export function loadItems(): VaultItem[] {
@@ -20,7 +34,7 @@ export function loadItems(): VaultItem[] {
     const raw = localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as VaultItem[];
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      if (Array.isArray(parsed) && parsed.length > 0) return normalizeItems(parsed);
     }
   } catch { /* storage unavailable — fall through to seed */ }
   const seed = seedItems();
@@ -55,7 +69,10 @@ export function removeItem(items: VaultItem[], id: string): VaultItem[] {
       const copy = { ...i };
       if (copy.paysWith === id) delete copy.paysWith;
       if (copy.loginEmail === id) delete copy.loginEmail;
-      return copy;
+      if (copy.payCards) copy.payCards = copy.payCards.filter((p) => p.id !== id);
+      if (copy.loginEmails) copy.loginEmails = copy.loginEmails.filter((e) => e !== id);
+      if (copy.phoneIds) copy.phoneIds = copy.phoneIds.filter((p) => p !== id);
+      return normalizeItem(copy);
     });
 }
 
@@ -124,9 +141,9 @@ export function recordHistory(
   ts = Date.now(),
 ): HistoryEntry[] {
   const added = changes.map((c, i) => ({ ...c, itemId, ts: ts + i, id: `h-${ts.toString(36)}-${i}-${Math.floor(Math.random() * 1296).toString(36)}` }));
-  const next = [...added, ...log];
-  saveHistory(next);
-  return next;
+  // Persistence is owned by the encrypted vault payload (see lib/vault.ts);
+  // this function only computes the next log.
+  return [...added, ...log];
 }
 
 export function historyFor(log: HistoryEntry[], itemId: string): HistoryEntry[] {
@@ -145,6 +162,11 @@ export function diffItem(oldI: VaultItem, newI: VaultItem): Array<Omit<HistoryEn
   for (const [key, label] of SCALARS) {
     const a = String((oldI[key] as string | number | undefined) ?? "");
     const b = String((newI[key] as string | number | undefined) ?? "");
+    if (a !== b) out.push({ field: String(key), label, oldValue: a, newValue: b });
+  }
+  for (const [key, label] of [["payCards", "Payment Cards"], ["loginEmails", "Login Emails"], ["phoneIds", "Phones"], ["apiSets", "API Credential Sets"]] as Array<[keyof VaultItem, string]>) {
+    const a = JSON.stringify((oldI[key] as unknown[]) ?? []);
+    const b = JSON.stringify((newI[key] as unknown[]) ?? []);
     if (a !== b) out.push({ field: String(key), label, oldValue: a, newValue: b });
   }
   const keys = new Set([...oldI.fields.map((f) => f.k), ...newI.fields.map((f) => f.k)]);
@@ -167,6 +189,9 @@ export function applyRollback(items: VaultItem[], entry: HistoryEntry): VaultIte
       const f = copy.fields.find((x) => x.k === k);
       if (f) f.v = entry.oldValue;
       else if (entry.oldValue) copy.fields.push({ k, v: entry.oldValue, secret: entry.secret });
+    } else if (["payCards", "loginEmails", "phoneIds", "apiSets"].includes(entry.field)) {
+      try { (copy as unknown as Record<string, unknown>)[entry.field] = JSON.parse(entry.oldValue || "[]"); } catch { /* keep current */ }
+      return normalizeItem(copy);
     } else if (entry.field === "paysWith" || entry.field === "loginEmail") {
       if (entry.oldValue) copy[entry.field] = entry.oldValue; else delete copy[entry.field];
     } else if (entry.field === "burn") {
@@ -178,4 +203,20 @@ export function applyRollback(items: VaultItem[], entry: HistoryEntry): VaultIte
     }
     return copy;
   });
+}
+
+/* ---- Custom groups (user-defined; seeded from DEFAULT_GROUPS) ---- */
+const GKEY = "anchor-vault-groups-v1";
+export function loadGroups(): GroupDef[] {
+  try {
+    const raw = localStorage.getItem(GKEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as GroupDef[];
+      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+    }
+  } catch { /* ignore */ }
+  return JSON.parse(JSON.stringify(DEFAULT_GROUPS)) as GroupDef[];
+}
+export function saveGroups(g: GroupDef[]): void {
+  try { localStorage.setItem(GKEY, JSON.stringify(g)); } catch { /* ignore */ }
 }
