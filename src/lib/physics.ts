@@ -10,6 +10,11 @@ export interface PhysLink { a: PhysNode; b: PhysNode }
 export const PHYS = { rest: 135, repulsion: 5200, spring: 0.028, damping: 0.86, centre: 0.0045 };
 
 export function stepPhysics(nodes: PhysNode[], links: PhysLink[], w: number, h: number, pinned?: PhysNode | null): void {
+  // Scale the layout to the canvas: rest length grows with viewport width
+  // (clamped), and repulsion scales with its square, so the settled graph
+  // fills a wide canvas instead of huddling in a fixed-size ball.
+  const rest = Math.max(120, Math.min(280, w * 0.16));
+  const repulsion = PHYS.repulsion * (rest / PHYS.rest) ** 2;
   for (let i = 0; i < nodes.length; i++) {
     for (let j = i + 1; j < nodes.length; j++) {
       const a = nodes[i], b = nodes[j];
@@ -17,7 +22,7 @@ export function stepPhysics(nodes: PhysNode[], links: PhysLink[], w: number, h: 
       let d2 = dx * dx + dy * dy;
       if (d2 < 60) { dx += (i - j) * 0.7 + 0.4; dy += 0.6; d2 = dx * dx + dy * dy + 40; }
       const d = Math.sqrt(d2);
-      const f = Math.min(PHYS.repulsion / d2, 2.2) / d;
+      const f = Math.min(repulsion / d2, 2.2) / d;
       a.vx += (dx * f) / a.m; a.vy += (dy * f) / a.m;
       b.vx -= (dx * f) / b.m; b.vy -= (dy * f) / b.m;
     }
@@ -25,7 +30,7 @@ export function stepPhysics(nodes: PhysNode[], links: PhysLink[], w: number, h: 
   for (const l of links) {
     const dx = l.b.x - l.a.x, dy = l.b.y - l.a.y;
     const d = Math.max(24, Math.hypot(dx, dy));
-    const f = (PHYS.spring * (d - PHYS.rest)) / d;
+    const f = (PHYS.spring * (d - rest)) / d;
     l.a.vx += (dx * f * 8) / l.a.m; l.a.vy += (dy * f * 8) / l.a.m;
     l.b.vx -= (dx * f * 8) / l.b.m; l.b.vy -= (dy * f * 8) / l.b.m;
   }
@@ -34,6 +39,10 @@ export function stepPhysics(nodes: PhysNode[], links: PhysLink[], w: number, h: 
     n.vx += ((w / 2 - n.x) * PHYS.centre) / n.m;
     n.vy += ((h / 2 - n.y) * PHYS.centre) / n.m;
     n.vx *= PHYS.damping; n.vy *= PHYS.damping;
+    // Velocity clamp: prevents the explosive swing seen when a node that
+    // was pinned (dragged) is released into a stretched spring network.
+    const sp = Math.hypot(n.vx, n.vy);
+    if (sp > 13) { n.vx = (n.vx / sp) * 13; n.vy = (n.vy / sp) * 13; }
     n.x += n.vx; n.y += n.vy;
   }
 }
