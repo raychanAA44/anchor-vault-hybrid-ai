@@ -7,7 +7,7 @@
 export interface PhysNode { x: number; y: number; vx: number; vy: number; m: number }
 export interface PhysLink { a: PhysNode; b: PhysNode }
 
-export const PHYS = { rest: 135, repulsion: 5200, spring: 0.018, damping: 0.86, centre: 0.0045 };
+export const PHYS = { rest: 135, repulsion: 5200, spring: 0.028, damping: 0.86, centre: 0.0045 };
 
 export function stepPhysics(nodes: PhysNode[], links: PhysLink[], w: number, h: number, pinned?: PhysNode | null): void {
   for (let i = 0; i < nodes.length; i++) {
