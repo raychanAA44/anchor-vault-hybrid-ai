@@ -330,3 +330,22 @@ label.fl { display: block; font-size: 12px; color: var(--t-3); margin: 10px 0 4p
 /* field_history rows */
 .hist-row { display: flex; align-items: baseline; gap: 10px; padding: 7px 0; border-bottom: 1px dashed var(--l-1); font-size: 12.5px; }
 .hist-what { flex: 1; min-width: 0; }
+/* Relations + groups (full-product pass) */
+.rel-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: 12.5px; }
+.rel-row select { max-width: 130px; }
+.rel-line { padding: 5px 0; font-size: 12.5px; display: flex; align-items: center; gap: 8px; }
+.role-chip { font-family: var(--f-mono); font-size: 12px; border: 1px solid var(--l-1); border-radius: 3px; padding: 1px 6px; color: var(--t-2); text-transform: uppercase; letter-spacing: .04em; }
+.role-chip.primary { color: var(--v-gold); border-color: var(--v-gold); }
+.grp-row { flex-wrap: wrap; gap: 6px; }
+.grp-name { cursor: pointer; flex: 1; min-width: 90px; }
+.grp-name:hover { color: var(--v-gold); }
+.grp-chk { font-size: 12px; color: var(--t-3); display: flex; align-items: center; gap: 4px; width: 100%; }
+.grp-edit { width: 110px; background: var(--bg-2, #171410); border: 1px solid var(--v-gold); color: var(--t-1); border-radius: 3px; padding: 3px 6px; font-size: 12.5px; }
+.totp-box { display: flex; align-items: baseline; gap: 12px; padding: 8px 0 4px; }
+.totp-code { font-family: var(--f-mono); font-size: 22px; letter-spacing: .18em; color: var(--v-gold); }
+.graph-legend .ring { background: none !important; border: 2px solid; border-radius: 50%; width: 9px; height: 9px; }
+#graph-cv { touch-action: none; cursor: grab; }
+#graph-cv:active { cursor: grabbing; }
+.lock-wrap { display: flex; justify-content: center; padding: 48px 16px; }
+.lock-card { max-width: 430px; width: 100%; border: 1px solid var(--l-1); border-radius: 6px; padding: 22px; background: var(--bg-1, #100e0b); }
+.lock-card input { width: 100%; box-sizing: border-box; }
