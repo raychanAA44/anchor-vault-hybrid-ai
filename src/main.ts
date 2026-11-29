@@ -6,6 +6,7 @@ import {
 } from "./data/sampleData";
 import {
   loadItems, saveItems, resetItems, addItem, updateItem, removeItem, newItemId, genPassword,
+  loadHistory, saveHistory, recordHistory, historyFor, diffItem, applyRollback, type HistoryEntry,
 } from "./lib/store";
 import { sanitize } from "./lib/sanitizer";
 import { MAILS } from "./data/mails";
@@ -14,6 +15,7 @@ import { askAssistant, askOnDeviceOnly, isAiConfigured } from "./lib/ai";
 const esc = (s: string) => s.replace(/</g, "&lt;");
 let DB = loadItems();
 function commit(next: VaultItem[]) { DB = next; saveItems(DB); }
+let HIST: HistoryEntry[] = loadHistory();
 const L = (_zh: string, en: string) => en;
 const state = {
   view: "ov" as "ov" | "va" | "reg" | "mail" | "graph",
@@ -52,6 +54,7 @@ app.innerHTML = `
     </nav>
   </div>
   <div class="top-r">
+    <div class="g-search"><input id="gq" placeholder="Search the vault…" autocomplete="off"><div id="gq-res"></div></div>
     <span class="small" id="fb-state"></span>
     <button class="lnk" id="btn-mask">Mask ⌘.</button>
     <button class="lnk gold" id="btn-assistant">✦ Assistant</button>
@@ -230,6 +233,14 @@ function renderVault() {
           </div>`).join("")}
         ${sel.apiJson ? `<div class="svc-t">API / JSON config</div><pre>${esc(sel.apiJson)}</pre><button class="act gold" data-copy="${esc(sel.apiJson)}" data-label="${esc(sel.name)} JSON">Copy JSON</button>` : ""}
         ${sel.note ? `<div class="note">📌 ${sel.note}</div>` : ""}
+        ${(() => { const hs = historyFor(HIST, sel.id); return `
+        <div class="svc-t">History (${hs.length})</div>
+        ${hs.length ? hs.slice(0, 8).map((h) => `
+          <div class="hist-row">
+            <span class="mono dim">${new Date(h.ts).toLocaleString()}</span>
+            <span class="hist-what">${esc(h.label)}: <span class="mono">${h.field === "__created" ? esc(h.newValue) : `${h.secret ? "••••••••" : esc(h.oldValue || "—")} → ${h.secret ? "••••••••" : esc(h.newValue || "—")}`}</span>${h.note ? ` <span class="dim">(${esc(h.note)})</span>` : ""}</span>
+            ${h.field !== "__created" ? `<button class="act" data-hist="${h.id}">Roll back</button>` : ""}
+          </div>`).join("") : '<div class="r-sub">No recorded changes yet — edits to this item will appear here with their previous values, ready to roll back.</div>'}`; })()}
         <div style="margin-top:14px;display:flex;gap:8px">
           <button class="mini" id="btn-edit">${"Edit"}</button>
           <button class="mini" id="btn-del">${"Delete"}</button>
@@ -248,8 +259,24 @@ function renderVault() {
     el.addEventListener("pointerup", hide);
     el.addEventListener("pointerleave", hide);
   });
+  stage.querySelectorAll<HTMLElement>("[data-hist]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const entry = HIST.find((h) => h.id === b.dataset.hist);
+      if (!entry) return;
+      const before = itemById(DB, entry.itemId);
+      const next = applyRollback(DB, entry);
+      const after = itemById(next, entry.itemId);
+      if (before && after) {
+        const rb = diffItem(before, after).map((c) => ({ ...c, note: "rollback" }));
+        if (rb.length) HIST = recordHistory(HIST, entry.itemId, rb);
+      }
+      commit(next);
+      toast(`Rolled back: ${entry.label}`);
+      renderVault();
+    }));
   $("#btn-new").addEventListener("click", () => openEditor());
   $("#btn-reset").addEventListener("click", () => {
+    HIST = []; saveHistory(HIST);
     commit(resetItems());
     state.selId = "svc-openai";
     toast("Demo data restored");
@@ -375,6 +402,10 @@ function openEditor(existing?: VaultItem) {
       if (pc) out.paysWith = pc; else delete out.paysWith;
       if (le) out.loginEmail = le; else delete out.loginEmail;
     }
+    if (existing) {
+      const changes = diffItem(existing, out);
+      if (changes.length) HIST = recordHistory(HIST, out.id, changes);
+    }
     commit(existing ? updateItem(DB, out) : addItem(DB, out));
     state.selId = out.id;
     closeModal();
@@ -447,7 +478,8 @@ function renderRegister() {
         ],
         note: "Created at the registration desk (persisted locally)",
       };
-      commit(addItem(DB, item));
+      HIST = recordHistory(HIST, item.id, [{ field: "__created", label: "Item created", oldValue: "", newValue: `${item.name} (registration desk)` }]);
+    commit(addItem(DB, item));
       state.selId = item.id;
       state.sheet = `<div class="ok-line">✓ Saved to the vault: ${esc(item.name)} (filed under "${GROUPS[p.region]}"; collision counts refreshed). View or edit it in the Vault.</div>`;
       toast("New account saved to the vault");
@@ -829,6 +861,32 @@ renderChrome();
 render();
 renderDrawer();
 renderConsole();
+
+/* ---------------- Global search (SSOT: instant local search) ---------------- */
+{
+  const gq = document.querySelector<HTMLInputElement>("#gq")!;
+  const res = document.querySelector<HTMLElement>("#gq-res")!;
+  const close = () => { res.innerHTML = ""; res.classList.remove("open"); };
+  gq.addEventListener("input", () => {
+    const q = gq.value.trim().toLowerCase();
+    if (!q) return close();
+    const hits = DB.filter((i) =>
+      i.name.toLowerCase().includes(q) || i.code.toLowerCase() === q ||
+      i.type.toLowerCase().includes(q) || i.fields.some((f) => f.v.toLowerCase().includes(q)),
+    ).slice(0, 8);
+    res.innerHTML = hits.length
+      ? hits.map((i) => `<button class="gq-hit" data-go="${i.id}"><span class="monogram">${i.code}</span><span>${esc(i.name)}</span><span class="mono dim">${i.type} · ${i.region}</span></button>`).join("")
+      : '<div class="gq-none">No matches in the local vault</div>';
+    res.classList.add("open");
+    res.querySelectorAll<HTMLElement>("[data-go]").forEach((b) =>
+      b.addEventListener("click", () => {
+        state.view = "va"; state.selId = b.dataset.go!; state.vaType = "All";
+        gq.value = ""; close(); render();
+      }));
+  });
+  gq.addEventListener("keydown", (e) => { if (e.key === "Escape") { gq.value = ""; close(); } });
+  document.addEventListener("click", (e) => { if (!(e.target as HTMLElement).closest(".g-search")) close(); });
+}
 
 /* PWA: register the service worker (production builds only) so the app is
  * genuinely installable and repeat visits work offline. */
