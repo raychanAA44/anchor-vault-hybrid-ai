@@ -725,8 +725,10 @@ function renderGraph() {
   interface GN { it: VaultItem; x: number; y: number; vx: number; vy: number; m: number; deg: number }
   interface GL { a: GN; b: GN; kind: "pay" | "backup" | "login" | "phone"; bad: boolean }
   const nodes: GN[] = DB.map((it, i) => {
+    // Start in a tight cluster: the force simulation visibly blooms outward
+    // and settles when the view opens (proof the physics is live).
     const ang = (i / DB.length) * Math.PI * 2;
-    return { it, x: W / 2 + Math.cos(ang) * W * 0.32, y: H / 2 + Math.sin(ang) * H * 0.32, vx: 0, vy: 0, m: 1, deg: 0 };
+    return { it, x: W / 2 + Math.cos(ang) * 26 + (i % 5) * 3, y: H / 2 + Math.sin(ang) * 26 + (i % 3) * 3, vx: 0, vy: 0, m: 1, deg: 0 };
   });
   const byId = new Map(nodes.map((n) => [n.it.id, n]));
   const links: GL[] = [];
