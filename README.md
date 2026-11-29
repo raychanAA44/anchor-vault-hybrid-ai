@@ -8,22 +8,34 @@ credential vault) built for **#BuildHybridAI 2026** (Google / Devpost).
 
 ## What this slice demonstrates
 
-1. **A working vault, not a mockup** — items live in a local store persisted
-   to `localStorage` (`src/lib/store.ts`): full create / edit / delete with a
-   field-level editor, plus one-click reset to the fictional seed data. The
+1. **A working vault, not a mockup** — items live in an **encrypted local
+   vault** (`src/lib/vault.ts`): AES-256-GCM at rest with a PBKDF2-derived
+   master-password key; plaintext exists only in memory after unlock. Full
+   create / edit / delete with a field-level editor, a **field-level change
+   history with rollback** for every edit, and one-click reset to the
+   fictional seed data. Relations are **many-to-many**: a service can bind
+   several cards (primary + backups), mailboxes, phone numbers and API
+   credential sets. **Ownership groups are user-defined** (create / rename /
+   reorder / delete), each with its own consistency-check switch. The
    overview shows frequent items, an identity strip and a card deck whose
    hover resonates with the services each card pays for.
+   **Demo password: `demo`** (pre-filled on first run; the vault setup
+   screen explains it, so nobody gets locked out).
 2. **Registration desk that writes back** — pick a platform, see live
    collision counts computed from the current store (same-platform accounts,
-   card load, email load, cross-group isolation warnings), generate a
+   card load, email load, cross-group ownership warnings), generate a
    registration sheet (with a reproducible platform-derived password), and
    commit the new account straight into the vault — collision counts update
    immediately.
 3. **Mail Hub & relationship graph** — mailboxes are the registration hub:
    verification / billing / security mail is grouped per mailbox, shows the
    services bound to it, and can draft a registration in one click. The graph
-   view draws the live item relations (gold = pays-with, grey = login-email,
-   red = cross-group misuse) on a canvas.
+   view runs a **live force-directed physics simulation** of the item
+   relations (gold = pays-with, grey = login-email, blue = bound phone,
+   red = ownership mismatch; node rings coloured by ownership group) —
+   drag nodes, pan with inertia, zoom at the cursor. Two-factor codes are
+   **real RFC 6238 TOTP** computed from stored Base32 secrets, the same
+   codes Google Authenticator shows.
 4. **Hybrid AI assistant (the core)** — powered by **Firebase AI Logic**:
    - Short questions run with `InferenceMode.PREFER_ON_DEVICE` — **Gemini Nano**
      on-device via the Chrome Prompt API, with seamless cloud fallback.
