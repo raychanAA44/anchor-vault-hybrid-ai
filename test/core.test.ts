@@ -56,3 +56,17 @@ test("ownership issue count: one definition for header and audit (seed = 3)", ()
   // 2 cross-group mismatches (OpenAI, Google AI Pro on a US card) + 1 overloaded card (Mercury pays for 3)
   assert.equal(ownershipIssueCount(items), 3);
 });
+
+import { diffItem, applyRollback } from "../src/lib/store.ts";
+
+test("field_history: diff records old values, rollback restores them", () => {
+  const items = seedItems();
+  const orig = items.find((i) => i.id === "svc-openai")!;
+  const edited = { ...orig, burn: 99, fields: orig.fields.map((f) => (f.k === "Plan" ? { ...f, v: "Changed Plan" } : f)) };
+  const changes = diffItem(orig, edited);
+  assert.ok(changes.some((c) => c.field === "burn" && c.oldValue === String(orig.burn) && c.newValue === "99"));
+  const planChange = changes.find((c) => c.field === "field:Plan")!;
+  assert.ok(planChange && planChange.oldValue === orig.fields.find((f) => f.k === "Plan")!.v);
+  const restored = applyRollback([edited], { id: "t", itemId: orig.id, ts: 0, ...planChange });
+  assert.equal(restored[0].fields.find((f) => f.k === "Plan")!.v, orig.fields.find((f) => f.k === "Plan")!.v);
+});
