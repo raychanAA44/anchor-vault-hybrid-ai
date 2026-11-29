@@ -1,26 +1,46 @@
 import "./style.css";
 import {
   GROUPS, PLATFORMS, SAMPLE_POLICY_TEXT,
-  itemById, cards, emails, services, servicesPaidBy, servicesUsingEmail, checkCollision, ownershipIssueCount,
-  type VaultItem,
+  itemById, cards, emails, sims, services, servicesPaidBy, servicesUsingEmail, checkCollision, ownershipIssueCount,
+  payCardsOf, primaryCardId, loginEmailsOf, phonesOf,
+  type VaultItem, type ApiSet,
 } from "./data/sampleData";
 import {
-  loadItems, saveItems, resetItems, addItem, updateItem, removeItem, newItemId, genPassword,
-  loadHistory, saveHistory, recordHistory, historyFor, diffItem, applyRollback, type HistoryEntry,
+  addItem, updateItem, removeItem, newItemId, genPassword, seedItems, normalizeItems,
+  loadHistory, recordHistory, historyFor, diffItem, applyRollback, type HistoryEntry,
+  loadGroups, normalizeItem,
 } from "./lib/store";
 import { sanitize } from "./lib/sanitizer";
 import { MAILS } from "./data/mails";
+import { totp, totpSecondsLeft, totpSecretOf } from "./lib/totp";
+import { stepPhysics } from "./lib/physics";
+import { VaultStore, type VaultPayload } from "./lib/vault";
+import { DEFAULT_GROUPS, type GroupDef } from "./data/sampleData";
 import { askAssistant, askOnDeviceOnly, isAiConfigured } from "./lib/ai";
 
 const esc = (s: string) => s.replace(/</g, "&lt;");
-let DB = loadItems();
-function commit(next: VaultItem[]) { DB = next; saveItems(DB); }
-let HIST: HistoryEntry[] = loadHistory();
+let DB: VaultItem[] = [];
+const VKEY = "anchor-vault-enc-v1";
+let vaultStore: VaultStore | null = null;
+let saveChain: Promise<void> = Promise.resolve();
+function persist() {
+  if (!vaultStore) return;
+  const snapshot: VaultPayload = { items: DB, history: HIST, groups: GROUPDEFS };
+  const vs = vaultStore;
+  saveChain = saveChain.then(async () => {
+    try { localStorage.setItem(VKEY, await vs.encrypt(snapshot)); } catch { /* storage full/blocked */ }
+  });
+}
+function commit(next: VaultItem[]) { DB = next; persist(); }
+let HIST: HistoryEntry[] = [];
+let GROUPDEFS: GroupDef[] = JSON.parse(JSON.stringify(DEFAULT_GROUPS)) as GroupDef[];
+const gname = (id: string) => GROUPDEFS.find((g) => g.id === id)?.name ?? (GROUPS as Record<string, string>)[id] ?? id;
+const checkOn = (id: string) => GROUPDEFS.find((g) => g.id === id)?.check !== false;
 const L = (_zh: string, en: string) => en;
 const state = {
   view: "ov" as "ov" | "va" | "reg" | "mail" | "graph",
   mailBox: "all",
-  mailSel: "m-1",
+  mailSel: "m-1", regCard2: "",
   consoleOpen: false,
   consoleTab: "cmd" as "cmd" | "pending",
   trace: [] as string[],
@@ -57,6 +77,7 @@ app.innerHTML = `
     <div class="g-search"><input id="gq" placeholder="Search the vault…" autocomplete="off"><div id="gq-res"></div></div>
     <span class="small" id="fb-state"></span>
     <button class="lnk" id="btn-mask">Mask ⌘.</button>
+    <button class="lnk" id="btn-lock">Lock</button>
     <button class="lnk gold" id="btn-assistant">✦ Assistant</button>
   </div>
 </header>
@@ -125,7 +146,7 @@ function renderOverview() {
             <span class="monogram">${a.code}</span>
             <div style="min-width:0">
               <div class="r-name">${esc(disp(a))} <span class="mono dim">${a.region}</span> ${dot(a.status)}</div>
-              <div class="r-sub">${GROUPS[a.group]} · ${a.subtitle}</div>
+              <div class="r-sub">${gname(a.group)} · ${a.subtitle}</div>
             </div>
             <span class="mono dim">${a.burn ? "$" + a.burn + "/m" : "—"}</span>
             <div class="r-acts">
@@ -134,7 +155,9 @@ function renderOverview() {
             </div>
           </div>`).join("")}
       </div>
-      <div class="alert-line">⚠ Ownership alert: Mercury *4829 (US Business) is paying for the Personal Core group's OpenAI — a payment ownership mismatch. The registration desk reproduces this check.</div>
+      ${(() => { const bad = services(DB).map((s) => { const pid = primaryCardId(s); const c = pid ? itemById(DB, pid) : undefined; return c && c.group !== s.group && checkOn(c.group) && checkOn(s.group) ? { s, c } : null; }).find(Boolean);
+        return bad ? `<div class="alert-line">⚠ Ownership alert: ${esc(bad.c.name)} (${gname(bad.c.group)}) is paying for the ${gname(bad.s.group)} group's ${esc(bad.s.name.split(" · ")[0])} — a payment ownership mismatch. The registration desk reproduces this check.</div>`
+                   : `<div class="ok-line">✓ No payment ownership mismatches under the current group check settings.</div>`; })()}
     </section>
     <section class="pane alt">
       <div class="h-row"><span class="h-title">${"Identity & Cards"}</span><span class="h-meta">Hover a card to resonate with the left column</span></div>
@@ -157,7 +180,7 @@ function renderOverview() {
           <div class="m-card" data-deck="${c.id}">
             <div class="mc-top">
               <div><div class="mc-bank">${esc(disp(c))}</div><div class="dim">${c.subtitle}</div></div>
-              <span class="mono" style="color:${conflict ? "var(--v-err)" : "var(--v-gold)"}">${conflict ? "● ownership mismatch" : GROUPS[c.group]}</span>
+              <span class="mono" style="color:${conflict ? "var(--v-err)" : "var(--v-gold)"}">${conflict ? "● ownership mismatch" : gname(c.group)}</span>
             </div>
             <div class="mono mc-num">•••• •••• ${c.id === "card-4829" ? "4829" : "9910"}</div>
             <div class="mc-bot"><span class="mono dim">pays for ${load.length} services</span>
@@ -187,14 +210,23 @@ function renderVault() {
   const list = DB.filter((i) => state.vaType === "All" || i.type === state.vaType);
   const sel = itemById(DB, state.selId) ?? list[0] ?? DB[0];
   const totalBurn = DB.reduce((s, a) => s + a.burn, 0);
-  const errN = ownershipIssueCount(DB);
+  const errN = ownershipIssueCount(DB, checkOn);
   stage.innerHTML = `
   <div class="va">
     <aside class="va-col alt">
       <div class="d-p">${"Categories"}</div>
       ${types.map((t) => `<div class="d-c ${state.vaType === t ? "on" : ""}" data-type="${t}"><span>${t}</span><span class="mono dim">${t === "All" ? DB.length : DB.filter((i) => i.type === t).length}</span></div>`).join("")}
       <div class="d-p" style="margin-top:10px">${"Ownership Groups"}</div>
-      ${Object.entries(GROUPS).map(([k, v]) => `<div class="d-c"><span>${v}</span><span class="mono dim">${DB.filter((i) => i.group === k).length}</span></div>`).join("")}
+      ${GROUPDEFS.map((g, gi) => { const used = DB.filter((i) => i.group === g.id).length; return `
+      <div class="d-c grp-row">
+        <span class="grp-name" data-grename="${g.id}" title="Click to rename">${esc(g.name)}</span>
+        <span class="mono dim">${used}</span>
+        <button class="act" data-gmove="-1" data-gid="${g.id}" ${gi === 0 ? "disabled" : ""}>↑</button>
+        <button class="act" data-gmove="1" data-gid="${g.id}" ${gi === GROUPDEFS.length - 1 ? "disabled" : ""}>↓</button>
+        <button class="act" data-gdel="${g.id}" ${used ? 'disabled title="Group still has items"' : ""}>✕</button>
+        <label class="grp-chk" title="Ownership consistency check for this group"><input type="checkbox" data-gcheck="${g.id}" ${g.check ? "checked" : ""}> check</label>
+      </div>`; }).join("")}
+      <button class="mini" id="btn-gnew">+ New Group</button>
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px">
         <button class="primary" id="btn-new">+ ${"New Item"}</button>
         <button class="mini" id="btn-reset">${"Reset Demo Data"}</button>
@@ -208,7 +240,7 @@ function renderVault() {
             <span class="monogram">${a.code}</span>
             <div style="min-width:0">
               <div class="r-name">${esc(disp(a))} ${dot(a.status)}</div>
-              <div class="r-sub">${a.region} · ${GROUPS[a.group]}</div>
+              <div class="r-sub">${a.region} · ${gname(a.group)}</div>
             </div>
             <span class="mono dim">${a.burn ? "$" + a.burn : "—"}</span>
           </div>`).join("")}
@@ -221,7 +253,7 @@ function renderVault() {
         <div class="ed-m"><div class="ed-m-k">Ownership issues</div><div class="ed-m-v" style="color:var(--v-err)">0${errN}</div></div>
       </div>
       <div class="detail-body">
-        <div class="mono gold-sm">${sel.type} // ${sel.region} · ${GROUPS[sel.group]}</div>
+        <div class="mono gold-sm">${sel.type} // ${sel.region} · ${gname(sel.group)}</div>
         <div class="d-name">${esc(disp(sel))}</div>
         <div class="r-sub" style="margin-bottom:12px">${sel.subtitle}</div>
         ${sel.fields.map((f) => `
@@ -231,7 +263,16 @@ function renderVault() {
               ? `<span class="mono hold" data-real="${esc(f.v)}">•••••••• <span class="dim">(hold to reveal)</span></span>`
               : `<span class="mono">${esc(val(f))}</span>`}<button class="act" data-copy="${esc(f.v)}" data-label="${esc(sel.name)} ${f.k}">Copy</button></div>
           </div>`).join("")}
-        ${sel.apiJson ? `<div class="svc-t">API / JSON config</div><pre>${esc(sel.apiJson)}</pre><button class="act gold" data-copy="${esc(sel.apiJson)}" data-label="${esc(sel.name)} JSON">Copy JSON</button>` : ""}
+        ${(() => { const sec = totpSecretOf(sel.fields); return sec ? `
+        <div class="svc-t">Two-Factor Code (RFC 6238)</div>
+        <div class="totp-box"><span class="totp-code" data-totp="${esc(sec)}">${totp(sec)}</span><span class="dim">refreshes in <span data-totp-left>${totpSecondsLeft()}</span>s · same code as Google Authenticator for this demo secret</span></div>` : ""; })()}
+        ${sel.cat === "service" && (payCardsOf(sel).length || loginEmailsOf(sel).length || phonesOf(sel).length) ? `
+        <div class="svc-t">Relations</div>
+        ${payCardsOf(sel).map((p) => { const c = itemById(DB, p.id); return c ? `<div class="rel-line"><span class="role-chip ${p.role}">${p.role}</span> Pays with · ${esc(c.name)} <span class="dim">(${gname(c.group)})</span></div>` : ""; }).join("")}
+        ${loginEmailsOf(sel).map((eid) => { const e = itemById(DB, eid); return e ? `<div class="rel-line"><span class="role-chip">email</span> Login · ${esc(e.name)}</div>` : ""; }).join("")}
+        ${phonesOf(sel).map((pid) => { const ph = itemById(DB, pid); return ph ? `<div class="rel-line"><span class="role-chip">phone</span> Bound · ${esc(ph.name)}</div>` : ""; }).join("")}` : ""}
+        ${sel.apiSets?.length ? sel.apiSets.map((a) => `<div class="svc-t">API credentials · ${esc(a.name)}</div><pre>${esc(a.body)}</pre><button class="act gold" data-copy="${esc(a.body)}" data-label="${esc(sel.name)} ${esc(a.name)}">Copy</button>`).join("")
+          : sel.apiJson ? `<div class="svc-t">API / JSON config</div><pre>${esc(sel.apiJson)}</pre><button class="act gold" data-copy="${esc(sel.apiJson)}" data-label="${esc(sel.name)} JSON">Copy JSON</button>` : ""}
         ${sel.note ? `<div class="note">📌 ${sel.note}</div>` : ""}
         ${(() => { const hs = historyFor(HIST, sel.id); return `
         <div class="svc-t">History (${hs.length})</div>
@@ -274,10 +315,60 @@ function renderVault() {
       toast(`Rolled back: ${entry.label}`);
       renderVault();
     }));
+  {
+    const w = window as unknown as { _totpT?: number };
+    if (w._totpT) clearInterval(w._totpT);
+    const tick = () => stage.querySelectorAll<HTMLElement>("[data-totp]").forEach((el) => {
+      el.textContent = totp(el.dataset.totp!);
+      const left = el.closest(".totp-box")?.querySelector("[data-totp-left]");
+      if (left) left.textContent = String(totpSecondsLeft());
+    });
+    w._totpT = window.setInterval(tick, 1000);
+  }
+  stage.querySelectorAll<HTMLInputElement>("[data-gcheck]").forEach((c) =>
+    c.addEventListener("change", () => {
+      GROUPDEFS = GROUPDEFS.map((g) => (g.id === c.dataset.gcheck ? { ...g, check: c.checked } : g));
+      persist();
+      toast(`Consistency check ${c.checked ? "on" : "off"} for ${gname(c.dataset.gcheck!)}`);
+      renderVault();
+    }));
+  stage.querySelectorAll<HTMLElement>("[data-gmove]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const idx = GROUPDEFS.findIndex((g) => g.id === b.dataset.gid);
+      const j = idx + Number(b.dataset.gmove);
+      if (idx < 0 || j < 0 || j >= GROUPDEFS.length) return;
+      const next = [...GROUPDEFS]; [next[idx], next[j]] = [next[j], next[idx]];
+      GROUPDEFS = next; persist(); renderVault();
+    }));
+  stage.querySelectorAll<HTMLElement>("[data-gdel]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (DB.some((i) => i.group === b.dataset.gdel)) return toast("Group still has items — move them first");
+      GROUPDEFS = GROUPDEFS.filter((g) => g.id !== b.dataset.gdel);
+      persist(); toast("Group deleted"); renderVault();
+    }));
+  stage.querySelectorAll<HTMLElement>("[data-grename]").forEach((el) =>
+    el.addEventListener("click", () => {
+      const id = el.dataset.grename!;
+      const input = document.createElement("input");
+      input.value = gname(id); input.className = "grp-edit";
+      el.replaceWith(input); input.focus(); input.select();
+      const done = () => {
+        const v = input.value.trim();
+        if (v) { GROUPDEFS = GROUPDEFS.map((g) => (g.id === id ? { ...g, name: v } : g)); persist(); }
+        renderVault();
+      };
+      input.addEventListener("blur", done);
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(); });
+    }));
+  const gnew = $("#btn-gnew");
+  if (gnew) gnew.addEventListener("click", () => {
+    GROUPDEFS = [...GROUPDEFS, { id: newItemId("grp"), name: "New Group", check: true }];
+    persist(); renderVault();
+  });
   $("#btn-new").addEventListener("click", () => openEditor());
   $("#btn-reset").addEventListener("click", () => {
-    HIST = []; saveHistory(HIST);
-    commit(resetItems());
+    HIST = [];
+    commit(seedItems());
     state.selId = "svc-openai";
     toast("Demo data restored");
     renderVault();
@@ -301,6 +392,23 @@ function renderVault() {
 /* ---------------- Item editor (CRUD, Stage 1) ---------------- */
 const ITEM_TYPES = ["Identity", "Bank Card", "Email", "SIM Card", "Accounts", "Cloud Server"];
 let editFields: { k: string; v: string; secret: boolean }[] = [];
+let editApiSets: ApiSet[] = [];
+function apiSetRowsHtml() {
+  return editApiSets.map((a, i) => `
+    <div class="fr-row api-row">
+      <input class="api-k" value="${esc(a.name)}" placeholder="Set name">
+      <input class="api-v" value="${esc(a.body.split("\n").join(" "))}" placeholder="JSON / key material">
+      <button class="act" data-adel="${i}">✕</button>
+    </div>`).join("");
+}
+function syncApiSetsFromDom() {
+  const rows = document.querySelectorAll<HTMLElement>(".api-row");
+  if (!rows.length) return;
+  editApiSets = Array.from(rows).map((r) => ({
+    name: (r.querySelector(".api-k") as HTMLInputElement).value,
+    body: (r.querySelector(".api-v") as HTMLInputElement).value,
+  }));
+}
 
 function closeModal() {
   const m = $("#modal");
@@ -331,6 +439,7 @@ function openEditor(existing?: VaultItem) {
     subtitle: "", code: "NW", group: "US", region: "US-CA", status: "ok", burn: 0, fields: [],
   };
   editFields = it.fields.map((f) => ({ k: f.k, v: f.v, secret: !!f.secret }));
+  editApiSets = (it.apiSets ?? (it.apiJson ? [{ name: "Primary", body: it.apiJson }] : [])).map((a) => ({ ...a }));
   const m = $("#modal");
   m.innerHTML = `
   <div class="m-back">
@@ -352,10 +461,23 @@ function openEditor(existing?: VaultItem) {
       <label class="fl">Monthly burn (USD, 0 = none)</label>
       <input id="f-burn" type="number" min="0" value="${it.burn}">
       <div id="svc-links">
-        <label class="fl">Payment Card (services only)</label>
-        <select id="f-card"><option value="">— no card —</option>${cards(DB).map((c) => `<option value="${c.id}" ${c.id === it.paysWith ? "selected" : ""}>${c.name}</option>`).join("")}</select>
-        <label class="fl">Login Email (services only)</label>
-        <select id="f-email"><option value="">— none —</option>${emails(DB).map((e) => `<option value="${e.id}" ${e.id === it.loginEmail ? "selected" : ""}>${e.name}</option>`).join("")}</select>
+        <label class="fl">Payment Cards (services only — many-to-many, one primary)</label>
+        ${cards(DB).map((c) => { const ref = payCardsOf(it).find((p) => p.id === c.id); return `
+        <div class="rel-row"><span>${c.name}</span>
+          <select class="rel-card" data-card="${c.id}">
+            <option value="" ${!ref ? "selected" : ""}>Not bound</option>
+            <option value="primary" ${ref?.role === "primary" ? "selected" : ""}>Primary</option>
+            <option value="backup" ${ref?.role === "backup" ? "selected" : ""}>Backup</option>
+          </select></div>`; }).join("")}
+        <label class="fl">Login Emails (services only — multiple allowed)</label>
+        ${emails(DB).map((e) => `
+        <div class="rel-row"><span>${e.name}</span><input type="checkbox" class="rel-email" data-email="${e.id}" ${loginEmailsOf(it).includes(e.id) ? "checked" : ""}></div>`).join("")}
+        <label class="fl">Phones / SIMs (services only — multiple allowed)</label>
+        ${sims(DB).map((s) => `
+        <div class="rel-row"><span>${s.name}</span><input type="checkbox" class="rel-phone" data-phone="${s.id}" ${phonesOf(it).includes(s.id) ? "checked" : ""}></div>`).join("")}
+        <label class="fl">API Credential Sets</label>
+        <div id="api-rows">${apiSetRowsHtml()}</div>
+        <button class="mini" id="api-add">+ Add credential set</button>
       </div>
       <label class="fl">Fields (Card Number, Password, Plan…)</label>
       <div id="f-rows">${fieldRowsHtml()}</div>
@@ -373,6 +495,10 @@ function openEditor(existing?: VaultItem) {
   const bindRowDel = () => document.querySelectorAll<HTMLElement>("[data-fdel]").forEach((b) =>
     b.addEventListener("click", () => { syncFieldsFromDom(); editFields.splice(Number(b.dataset.fdel), 1); $("#f-rows").innerHTML = fieldRowsHtml(); bindRowDel(); }));
   bindRowDel();
+  const bindApiDel = () => document.querySelectorAll<HTMLElement>("[data-adel]").forEach((b) =>
+    b.addEventListener("click", () => { syncApiSetsFromDom(); editApiSets.splice(Number(b.dataset.adel), 1); $("#api-rows").innerHTML = apiSetRowsHtml(); bindApiDel(); }));
+  bindApiDel();
+  $("#api-add").addEventListener("click", () => { syncApiSetsFromDom(); editApiSets.push({ name: "", body: "" }); $("#api-rows").innerHTML = apiSetRowsHtml(); bindApiDel(); });
   $("#f-add").addEventListener("click", () => { editFields.push({ k: "", v: "", secret: false }); rerenderRows(); });
   $("#m-close").addEventListener("click", closeModal);
   $("#m-cancel").addEventListener("click", closeModal);
@@ -397,10 +523,22 @@ function openEditor(existing?: VaultItem) {
       code: existing ? it.code : (name.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "NW"),
     };
     if (isSvc) {
-      const pc = ($("#f-card") as HTMLSelectElement).value;
-      const le = ($("#f-email") as HTMLSelectElement).value;
-      if (pc) out.paysWith = pc; else delete out.paysWith;
-      if (le) out.loginEmail = le; else delete out.loginEmail;
+      syncApiSetsFromDom();
+      let primarySeen = false;
+      const pcs: { id: string; role: "primary" | "backup" }[] = [];
+      document.querySelectorAll<HTMLSelectElement>(".rel-card").forEach((sel) => {
+        if (!sel.value) return;
+        let role = sel.value as "primary" | "backup";
+        if (role === "primary") { if (primarySeen) role = "backup"; else primarySeen = true; }
+        pcs.push({ id: sel.dataset.card!, role });
+      });
+      if (pcs.length && !primarySeen) pcs[0].role = "primary";
+      out.payCards = pcs;
+      out.loginEmails = Array.from(document.querySelectorAll<HTMLInputElement>(".rel-email")).filter((c) => c.checked).map((c) => c.dataset.email!);
+      out.phoneIds = Array.from(document.querySelectorAll<HTMLInputElement>(".rel-phone")).filter((c) => c.checked).map((c) => c.dataset.phone!);
+      out.apiSets = editApiSets.filter((a) => a.name.trim());
+      if (out.apiSets.length) out.apiJson = out.apiSets[0].body;
+      Object.assign(out, normalizeItem(out));
     }
     if (existing) {
       const changes = diffItem(existing, out);
@@ -417,7 +555,7 @@ function openEditor(existing?: VaultItem) {
 /* ---------------- Registration desk ---------------- */
 function renderRegister() {
   const p = PLATFORMS[state.regPlatform];
-  const rep = checkCollision(DB, p, state.regEmail, state.regCard);
+  const rep = checkCollision(DB, p, state.regEmail, state.regCard, { names: gname, checkOn });
   stage.innerHTML = `
   <div class="reg">
     <section class="pane">
@@ -426,9 +564,11 @@ function renderRegister() {
       <select id="reg-platform">${PLATFORMS.map((x, i) => `<option value="${i}" ${i === state.regPlatform ? "selected" : ""}>${x.name} · ${x.type}</option>`).join("")}</select>
       <div class="policy">Platform rules (built-in): ${p.policy}</div>
       <label class="fl">Registration Email</label>
-      <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name} (${GROUPS[e.group]})</option>`).join("")}</select>
+      <select id="reg-email">${emails(DB).map((e) => `<option value="${e.id}" ${e.id === state.regEmail ? "selected" : ""}>${e.name} (${gname(e.group)})</option>`).join("")}</select>
       <label class="fl">Payment Card</label>
-      <select id="reg-card">${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name} (${GROUPS[c.group]})</option>`).join("")}</select>
+      <select id="reg-card">${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard ? "selected" : ""}>${c.name} (${gname(c.group)})</option>`).join("")}</select>
+      <label class="fl">Backup Card (optional — bound as backup)</label>
+      <select id="reg-card2"><option value="">— none —</option>${cards(DB).map((c) => `<option value="${c.id}" ${c.id === state.regCard2 ? "selected" : ""}>${c.name} (${gname(c.group)})</option>`).join("")}</select>
       <button class="primary" id="gen-sheet">${"Generate Sheet"}</button>
     </section>
     <section class="pane alt">
@@ -447,6 +587,7 @@ function renderRegister() {
   $("#reg-platform").addEventListener("change", (e) => { state.regPlatform = Number((e.target as HTMLSelectElement).value); state.sheet = ""; renderRegister(); });
   $("#reg-email").addEventListener("change", (e) => { state.regEmail = (e.target as HTMLSelectElement).value; state.sheet = ""; renderRegister(); });
   $("#reg-card").addEventListener("change", (e) => { state.regCard = (e.target as HTMLSelectElement).value; state.sheet = ""; renderRegister(); });
+  $("#reg-card2").addEventListener("change", (e) => { state.regCard2 = (e.target as HTMLSelectElement).value; state.sheet = ""; renderRegister(); });
   $("#gen-sheet").addEventListener("click", () => {
     const em = itemById(DB, state.regEmail)!;
     const cd = itemById(DB, state.regCard)!;
@@ -454,12 +595,12 @@ function renderRegister() {
     state.sheet = `
       <div class="sheet-card">
         <div class="mono gold-sm">REGISTRATION SHEET // ${p.name}</div>
-        <div class="field-box"><div class="field-k"><span>Platform / Region</span></div><div class="field-v"><span>${p.name} · suggested group: ${GROUPS[p.region]}</span></div></div>
+        <div class="field-box"><div class="field-k"><span>Platform / Region</span></div><div class="field-v"><span>${p.name} · suggested group: ${gname(p.region)}</span></div></div>
         <div class="field-box"><div class="field-k"><span>Registration Email</span></div><div class="field-v"><span class="mono">${esc(em.fields[0].v)}</span><button class="act" data-copy="${esc(em.fields[0].v)}" data-label="Registration Email">Copy</button></div></div>
         <div class="field-box"><div class="field-k"><span>Payment Card</span></div><div class="field-v"><span class="mono">${esc(cd.fields[0].v)}</span><button class="act" data-copy="${esc(cd.fields[0].v)}" data-label="Card Number">Copy</button></div></div>
         <div class="field-box"><div class="field-k"><span>Billing ZIP (must match bank records)</span></div><div class="field-v"><span class="mono">${esc(cd.fields[4].v)}</span><button class="act" data-copy="${esc(cd.fields[4].v)}" data-label="Billing ZIP">Copy</button></div></div>
         <div class="field-box"><div class="field-k"><span>Suggested password (derived from the platform name, reproducible)</span></div><div class="field-v"><span class="mono">${pwd}</span><button class="act" data-copy="${pwd}" data-label="Suggested Password">Copy</button></div></div>
-        <div class="r-sub">Checklist: have your own mobile ready for the verification text · billing address must match bank records · afterwards the new item is filed under "${GROUPS[p.region]}".</div>
+        <div class="r-sub">Checklist: have your own mobile ready for the verification text · billing address must match bank records · afterwards the new item is filed under "${gname(p.region)}".</div>
         <button class="primary" id="commit-reg" data-pwd="${pwd}">Registration complete → Save to Vault</button>
       </div>`;
     renderRegister();
@@ -471,6 +612,8 @@ function renderRegister() {
         subtitle: `${p.type} · just committed from the registration desk`, code: p.name.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "NW",
         group: p.region, region: p.region === "JP" ? "JP-TYO" : "US-CA", status: "ok", burn: 0,
         paysWith: state.regCard, loginEmail: state.regEmail,
+        payCards: [{ id: state.regCard, role: "primary" as const }, ...(state.regCard2 && state.regCard2 !== state.regCard ? [{ id: state.regCard2, role: "backup" as const }] : [])],
+        loginEmails: [state.regEmail],
         fields: [
           { k: "Login Email", v: em.fields[0].v },
           { k: "Password", v: genPwd, secret: true },
@@ -481,7 +624,7 @@ function renderRegister() {
       HIST = recordHistory(HIST, item.id, [{ field: "__created", label: "Item created", oldValue: "", newValue: `${item.name} (registration desk)` }]);
     commit(addItem(DB, item));
       state.selId = item.id;
-      state.sheet = `<div class="ok-line">✓ Saved to the vault: ${esc(item.name)} (filed under "${GROUPS[p.region]}"; collision counts refreshed). View or edit it in the Vault.</div>`;
+      state.sheet = `<div class="ok-line">✓ Saved to the vault: ${esc(item.name)} (filed under "${gname(p.region)}"; collision counts refreshed). View or edit it in the Vault.</div>`;
       toast("New account saved to the vault");
       renderRegister();
     });
@@ -527,7 +670,7 @@ function renderMailHub() {
         <div class="r-sub" style="margin-bottom:12px">${esc(sel.from)} · ${sel.time}</div>
         <div class="note" style="text-align:left">${esc(sel.body)}</div>
         <div class="svc-t">Services bound to this mailbox (${bound.length})</div>
-        ${bound.map((a) => `<div class="row" data-goto="${a.id}"><span class="monogram">${a.code}</span><div><div class="r-name">${esc(disp(a))}</div><div class="r-sub">${GROUPS[a.group]} · ${a.subtitle}</div></div></div>`).join("") || '<div class="r-sub">No bound services</div>'}
+        ${bound.map((a) => `<div class="row" data-goto="${a.id}"><span class="monogram">${a.code}</span><div><div class="r-name">${esc(disp(a))}</div><div class="r-sub">${gname(a.group)} · ${a.subtitle}</div></div></div>`).join("") || '<div class="r-sub">No bound services</div>'}
         ${sel.platform ? `<button class="primary" id="draft-reg">Draft a registration from this mail → ${esc(sel.platform)}</button>` : ""}
       </div>` : '<div class="detail-body"><div class="r-sub">No mail to show</div></div>'}
     </section>
@@ -550,65 +693,124 @@ function renderMailHub() {
   bindCommon();
 }
 
-/* ---------------- Relationship graph (Stage 2) ---------------- */
+/* ---------------- Relationship graph: force-directed physics ----------------
+ * Node mass = type weight (profile 1.6 / service 1.0) + 0.35 per connection.
+ * Coulomb-style repulsion, Hooke springs on relations, velocity damping,
+ * drag traction, cursor-centred zoom and inertial panning. */
+let graphRAF = 0;
+
 function renderGraph() {
+  const GROUP_COLORS = ["#CAA862", "#7FA3C0", "#B07FA8", "#7FB08A", "#C08070", "#8A93C0", "#B8A24A"];
+  const gColor = (gid: string) => GROUP_COLORS[Math.max(0, GROUPDEFS.findIndex((g) => g.id === gid)) % GROUP_COLORS.length];
   stage.innerHTML = `
-  <div class="pane" style="height:100%">
-    <div class="h-row"><span class="h-title">${"Relationship Graph"}</span><span class="h-meta">Gold = payment link · Grey = login email link · Click a node to open it in the Vault</span></div>
-    <canvas id="graph" width="1240" height="620" style="width:100%;height:auto;display:block"></canvas>
-    <div class="r-sub">Ownership mismatches are drawn in red (card and service in different ownership groups). The graph is rendered live from the current vault data — add or delete an item and it changes at once.</div>
+  <div class="graph-wrap">
+    <div class="h-row"><span class="h-title">Relationship Graph</span>
+      <span class="h-meta">Live force simulation · drag nodes, drag background to pan (with inertia), scroll to zoom at the cursor · click a node for its vault entry</span></div>
+    <div class="graph-legend">
+      <span><i style="background:#CAA862"></i> pays (primary)</span>
+      <span><i style="background:#CAA862;opacity:.45"></i> pays (backup)</span>
+      <span><i style="background:rgba(160,150,135,.7)"></i> login email</span>
+      <span><i style="background:rgba(127,163,192,.8)"></i> bound phone</span>
+      <span><i style="background:#C0453A"></i> ownership mismatch</span>
+      ${GROUPDEFS.map((g) => `<span><i class="ring" style="border-color:${gColor(g.id)}"></i> ring: ${esc(g.name)}</span>`).join("")}
+    </div>
+    <canvas id="graph-cv"></canvas>
   </div>`;
-  const cv = document.querySelector<HTMLCanvasElement>("#graph")!;
+  const cv = stage.querySelector<HTMLCanvasElement>("#graph-cv")!;
   const ctx = cv.getContext("2d")!;
-  const W = cv.width, H = cv.height;
-  const profiles = DB.filter((i) => i.cat === "profile");
-  const svcs = services(DB);
-  interface Pt { id: string; x: number; y: number; r: number; label: string; sub: string; svc: boolean }
-  const pts: Pt[] = [];
-  profiles.forEach((it, i) => {
-    const a = (i / Math.max(1, profiles.length)) * Math.PI * 2 - Math.PI / 2;
-    pts.push({ id: it.id, x: W / 2 + Math.cos(a) * 190, y: H / 2 + Math.sin(a) * 120, r: 26, label: it.code, sub: it.name, svc: false });
+  const DPR = Math.min(2, window.devicePixelRatio || 1);
+  const W = cv.clientWidth || 960, H = 540;
+  cv.width = W * DPR; cv.height = H * DPR;
+
+  interface GN { it: VaultItem; x: number; y: number; vx: number; vy: number; m: number; deg: number }
+  interface GL { a: GN; b: GN; kind: "pay" | "backup" | "login" | "phone"; bad: boolean }
+  const nodes: GN[] = DB.map((it, i) => {
+    const ang = (i / DB.length) * Math.PI * 2;
+    return { it, x: W / 2 + Math.cos(ang) * W * 0.32, y: H / 2 + Math.sin(ang) * H * 0.32, vx: 0, vy: 0, m: 1, deg: 0 };
   });
-  svcs.forEach((it, i) => {
-    const a = (i / Math.max(1, svcs.length)) * Math.PI * 2 - Math.PI / 2 + 0.35;
-    pts.push({ id: it.id, x: W / 2 + Math.cos(a) * 470, y: H / 2 + Math.sin(a) * 235, r: 22, label: it.code, sub: it.name, svc: true });
-  });
-  const byId = new Map(pts.map((p) => [p.id, p]));
-  const gold = getComputedStyle(document.documentElement).getPropertyValue("--v-gold").trim() || "#CAA862";
-  ctx.clearRect(0, 0, W, H);
-  // edges
-  for (const s of svcs) {
-    const sp = byId.get(s.id)!;
-    const draw = (targetId: string | undefined, color: string, width: number) => {
-      if (!targetId) return;
-      const tp = byId.get(targetId);
-      if (!tp) return;
-      ctx.strokeStyle = color; ctx.lineWidth = width;
-      ctx.beginPath(); ctx.moveTo(sp.x, sp.y); ctx.lineTo(tp.x, tp.y); ctx.stroke();
-    };
-    const card = s.paysWith ? itemById(DB, s.paysWith) : undefined;
-    draw(s.paysWith, card && card.group !== s.group ? "#C0453A" : gold, 2);
-    draw(s.loginEmail, "rgba(160,150,135,.45)", 1.2);
+  const byId = new Map(nodes.map((n) => [n.it.id, n]));
+  const links: GL[] = [];
+  for (const s of services(DB)) {
+    const sn = byId.get(s.id)!;
+    for (const p of payCardsOf(s)) {
+      const tn = byId.get(p.id);
+      if (!tn) continue;
+      const card = itemById(DB, p.id);
+      const bad = p.role === "primary" && !!card && card.group !== s.group && checkOn(card.group) && checkOn(s.group);
+      links.push({ a: sn, b: tn, kind: p.role === "primary" ? "pay" : "backup", bad });
+    }
+    for (const eid of loginEmailsOf(s)) { const tn = byId.get(eid); if (tn) links.push({ a: sn, b: tn, kind: "login", bad: false }); }
+    for (const pid of phonesOf(s)) { const tn = byId.get(pid); if (tn) links.push({ a: sn, b: tn, kind: "phone", bad: false }); }
   }
-  // nodes
-  for (const p of pts) {
-    const it = itemById(DB, p.id)!;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fillStyle = p.svc ? "rgba(202,168,98,.12)" : "rgba(202,168,98,.22)";
-    ctx.fill();
-    ctx.strokeStyle = it.status === "err" ? "#C0453A" : gold; ctx.lineWidth = 1.4; ctx.stroke();
-    ctx.fillStyle = "#E8E2D5"; ctx.font = "bold 13px 'JetBrains Mono', monospace"; ctx.textAlign = "center";
-    ctx.fillText(p.label, p.x, p.y + 4);
-    ctx.font = "11px sans-serif"; ctx.fillStyle = "rgba(232,226,213,.75)";
-    ctx.fillText(p.sub.length > 16 ? p.sub.slice(0, 16) + "…" : p.sub, p.x, p.y + p.r + 14);
-  }
-  cv.addEventListener("click", (e) => {
-    const rect = cv.getBoundingClientRect();
-    const x = ((e.clientX - rect.left) / rect.width) * W;
-    const y = ((e.clientY - rect.top) / rect.height) * H;
-    const hit = pts.find((p) => Math.hypot(p.x - x, p.y - y) <= p.r + 6);
-    if (hit) { state.view = "va"; state.selId = hit.id; syncNav(); renderVault(); }
+  for (const l of links) { l.a.deg++; l.b.deg++; }
+  for (const n of nodes) n.m = (n.it.cat === "profile" ? 1.6 : 1.0) + 0.35 * n.deg;
+
+  let k = 1, ox = 0, oy = 0;               // view transform
+  let dragN: GN | null = null, dragMoved = 0;
+  let panning = false, lastX = 0, lastY = 0, panVx = 0, panVy = 0;
+  const toWorld = (sx: number, sy: number) => ({ x: (sx - ox) / k, y: (sy - oy) / k });
+  const evPos = (e: { clientX: number; clientY: number }) => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+
+  cv.addEventListener("pointerdown", (e) => {
+    const p = evPos(e); const w = toWorld(p.x, p.y);
+    dragN = [...nodes].reverse().find((n) => Math.hypot(n.x - w.x, n.y - w.y) < 20 / k + 6) ?? null;
+    dragMoved = 0;
+    if (!dragN) { panning = true; lastX = p.x; lastY = p.y; panVx = 0; panVy = 0; }
+    cv.setPointerCapture(e.pointerId);
   });
+  cv.addEventListener("pointermove", (e) => {
+    const p = evPos(e);
+    if (dragN) {
+      const w = toWorld(p.x, p.y);
+      dragMoved += Math.abs(w.x - dragN.x) + Math.abs(w.y - dragN.y);
+      dragN.x = w.x; dragN.y = w.y; dragN.vx = 0; dragN.vy = 0;
+    } else if (panning) {
+      panVx = p.x - lastX; panVy = p.y - lastY;
+      ox += panVx; oy += panVy; lastX = p.x; lastY = p.y;
+    }
+  });
+  cv.addEventListener("pointerup", () => {
+    if (dragN && dragMoved < 4) { state.view = "va"; state.selId = dragN.it.id; render(); return; }
+    dragN = null; panning = false;
+  });
+  cv.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    const p = evPos(e);
+    const before = toWorld(p.x, p.y);
+    k = Math.min(2.6, Math.max(0.35, k * Math.exp(-e.deltaY * 0.0012)));
+    ox = p.x - before.x * k; oy = p.y - before.y * k;
+  }, { passive: false });
+
+  const step = () => stepPhysics(nodes, links, W, H, dragN);
+  const draw = () => {
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(ox, oy); ctx.scale(k, k);
+    for (const l of links) {
+      ctx.strokeStyle = l.bad ? "#C0453A" : l.kind === "pay" ? "#CAA862" : l.kind === "backup" ? "rgba(202,168,98,.45)" : l.kind === "phone" ? "rgba(127,163,192,.65)" : "rgba(160,150,135,.45)";
+      ctx.lineWidth = (l.kind === "pay" ? 2 : 1.2) / k;
+      ctx.setLineDash(l.kind === "backup" ? [5 / k, 4 / k] : []);
+      ctx.beginPath(); ctx.moveTo(l.a.x, l.a.y); ctx.lineTo(l.b.x, l.b.y); ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    for (const n of nodes) {
+      const r = 12 + n.deg * 1.1;
+      ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = n.it.cat === "profile" ? "#241E14" : "#171410";
+      ctx.fill();
+      ctx.lineWidth = 2.4 / k; ctx.strokeStyle = gColor(n.it.group); ctx.stroke();
+      ctx.fillStyle = "#E9DFC8"; ctx.font = `${11 / k + 3}px "JetBrains Mono", monospace`;
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText(n.it.code, n.x, n.y);
+      ctx.fillStyle = "rgba(220,210,190,.85)"; ctx.font = `${10.5 / k + 2.5}px sans-serif`;
+      ctx.fillText(n.it.name.length > 22 ? n.it.name.slice(0, 21) + "…" : n.it.name, n.x, n.y + r + 10 / k + 3);
+    }
+    ctx.restore();
+  };
+  const loop = () => { step(); draw(); graphRAF = requestAnimationFrame(loop); };
+  if (graphRAF) cancelAnimationFrame(graphRAF);
+  loop();
 }
 
 /* ---------------- Assistant drawer (Firebase AI Logic hybrid) ---------------- */
@@ -745,29 +947,32 @@ function execCmd(raw: string) {
   if (lower.startsWith("/audit")) {
     lines.push(`AUDIT  ownership consistency check · ${DB.length} items`);
     for (const s of services(DB)) {
-      const card = s.paysWith ? itemById(DB, s.paysWith) : undefined;
-      if (card && card.group !== s.group) { lines.push(`✗ Ownership mismatch: ${s.name} pays with ${card.name} (${GROUPS[card.group]} ≠ ${GROUPS[s.group]})`); }
+      const pid = primaryCardId(s);
+      const card = pid ? itemById(DB, pid) : undefined;
+      if (card && card.group !== s.group && checkOn(card.group) && checkOn(s.group)) { lines.push(`✗ Ownership mismatch: ${s.name} pays with ${card.name} (${gname(card.group)} ≠ ${gname(s.group)})`); }
     }
     for (const c of cards(DB)) {
       const load = servicesPaidBy(DB, c.id).length;
       if (load >= 3) { lines.push(`⚠ Card load: ${c.name} pays for ${load} services`); }
     }
-    const issues = ownershipIssueCount(DB);
+    const issues = ownershipIssueCount(DB, checkOn);
     lines.push(issues ? `SYNTH  ${issues} ownership issue(s) to review (see above)` : "SYNTH  no ownership issues found");
   } else if (lower.startsWith("show ")) {
     const kw = q.slice(5).trim().toLowerCase();
     const hit = DB.find((i) => i.name.toLowerCase().includes(kw) || i.code.toLowerCase() === kw);
     if (hit) {
-      lines.push(`ITEM   ${hit.name} · ${hit.type} · ${GROUPS[hit.group]} · ${hit.region}`);
+      lines.push(`ITEM   ${hit.name} · ${hit.type} · ${gname(hit.group)} · ${hit.region}`);
       for (const f of hit.fields) lines.push(`FIELD  ${f.k}: ${f.secret ? "••••••••" : f.v}`);
-      if (hit.paysWith) lines.push(`PAYS   ${itemById(DB, hit.paysWith)?.name ?? hit.paysWith}`);
-      if (hit.loginEmail) lines.push(`LOGIN  ${itemById(DB, hit.loginEmail)?.name ?? hit.loginEmail}`);
+      for (const p of payCardsOf(hit)) lines.push(`PAYS   ${itemById(DB, p.id)?.name ?? p.id} (${p.role})`);
+      for (const eid of loginEmailsOf(hit)) lines.push(`LOGIN  ${itemById(DB, eid)?.name ?? eid}`);
+      for (const phid of phonesOf(hit)) lines.push(`PHONE  ${itemById(DB, phid)?.name ?? phid}`);
     } else lines.push(`SHOW   no item matches "${q.slice(5).trim()}"`);
   } else if (lower === "otp") {
-    const svc = services(DB).find((s) => s.fields.some((f) => f.secret)) ?? services(DB)[0];
-    const win = Math.floor(Date.now() / 30000);
-    let h = win; for (const ch of svc?.id ?? "demo") h = (h * 33 + ch.charCodeAt(0)) % 1000000;
-    lines.push(`OTP    simulated code for ${svc?.name ?? "—"}: ${String(h).padStart(6, "0")} (30s window · demo-generated, not a real TOTP)`);
+    const svc = services(DB).find((s) => totpSecretOf(s.fields));
+    if (svc) {
+      const secret = totpSecretOf(svc.fields)!;
+      lines.push(`OTP    ${svc.name}: ${totp(secret)} (RFC 6238 · real code from the stored demo secret · ${totpSecondsLeft()}s left in this window)`);
+    } else lines.push('OTP    no TOTP secret on file — add a "TOTP Secret" field (Base32) to a service first');
   } else {
     lines.push(`INTENT  ${q.slice(0, 48)}`);
     lines.push("AIRGAP  0 plaintext secrets exported");
@@ -831,7 +1036,72 @@ function syncNav() {
   document.querySelectorAll<HTMLElement>(".nav-b").forEach((b) =>
     b.classList.toggle("on", b.dataset.view === state.view));
 }
+function renderLock(err = "") {
+  const exists = !!localStorage.getItem(VKEY);
+  stage.innerHTML = `
+  <div class="lock-wrap">
+    <div class="lock-card">
+      <div class="h-title">${exists ? "Vault Locked" : "Create Your Encrypted Vault"}</div>
+      <p class="r-sub">${exists
+        ? "Your vault is encrypted at rest (AES-256-GCM, key derived from your master password with PBKDF2). Enter the password to decrypt it in memory only."
+        : "Anchor Vault stores everything encrypted at rest (AES-256-GCM, PBKDF2 key derivation). Choose a master password — nothing leaves this browser."}</p>
+      ${exists ? "" : '<p class="note">Demo build: the password field is pre-filled with <b>demo</b> so judges can get in immediately. You may change it — then the unlock hint changes with it. All data in this demo is fictional.</p>'}
+      ${exists ? '<p class="r-sub">Demo hint: the password is <b>demo</b>, unless it was changed when the vault was created.</p>' : ""}
+      <label class="fl">Master password</label>
+      <input id="lock-pw" type="password" value="${exists ? "" : "demo"}" autocomplete="current-password">
+      ${err ? `<div class="alert-line">${err}</div>` : ""}
+      <button class="primary" id="lock-go" style="margin-top:12px">${exists ? "Unlock" : "Create vault & enter"}</button>
+    </div>
+  </div>`;
+  const input = stage.querySelector<HTMLInputElement>("#lock-pw")!;
+  input.focus();
+  const submit = async () => {
+    const pw = input.value;
+    if (!pw) return;
+    const btn = stage.querySelector<HTMLButtonElement>("#lock-go")!;
+    btn.disabled = true; btn.textContent = "Working…";
+    try {
+      if (exists) {
+        const { store, payload } = await VaultStore.unlock(pw, localStorage.getItem(VKEY)!);
+        vaultStore = store; applyPayload(payload); clearLegacy();
+      } else {
+        const payload = migrateLegacy() ?? { items: seedItems(), history: [] as HistoryEntry[], groups: loadGroups() };
+        const { store, stored } = await VaultStore.create(pw, payload);
+        localStorage.setItem(VKEY, stored);
+        vaultStore = store; applyPayload(payload); clearLegacy();
+      }
+      render();
+    } catch {
+      renderLock(exists ? "Wrong password — the vault could not be decrypted." : "Could not create the vault in this browser.");
+    }
+  };
+  stage.querySelector("#lock-go")!.addEventListener("click", submit);
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") void submit(); });
+}
+function applyPayload(p: VaultPayload) {
+  DB = normalizeItems(p.items ?? []);
+  HIST = p.history ?? [];
+  GROUPDEFS = p.groups?.length ? p.groups : (JSON.parse(JSON.stringify(DEFAULT_GROUPS)) as GroupDef[]);
+  if (!itemById(DB, state.selId)) state.selId = DB[0]?.id ?? "";
+}
+function migrateLegacy(): VaultPayload | null {
+  try {
+    const raw = localStorage.getItem("anchor-vault-items-v2");
+    if (!raw) return null;
+    const items = JSON.parse(raw) as VaultItem[];
+    if (!Array.isArray(items) || !items.length) return null;
+    return { items: normalizeItems(items), history: loadHistory(), groups: loadGroups() };
+  } catch { return null; }
+}
+function clearLegacy() {
+  for (const k of ["anchor-vault-items-v2", "anchor-vault-history-v1", "anchor-vault-groups-v1"]) {
+    try { localStorage.removeItem(k); } catch { /* ignore */ }
+  }
+}
+
 function render() {
+  if (state.view !== "graph" && graphRAF) { cancelAnimationFrame(graphRAF); graphRAF = 0; }
+  if (!vaultStore) { renderLock(); return; }
   syncNav();
   if (state.view === "ov") renderOverview();
   else if (state.view === "va") renderVault();
@@ -841,6 +1111,10 @@ function render() {
 }
 document.querySelectorAll<HTMLElement>(".nav-b").forEach((b) =>
   b.addEventListener("click", () => { state.view = b.dataset.view as typeof state.view; render(); }));
+$("#btn-lock").addEventListener("click", () => {
+  vaultStore = null; DB = []; HIST = [];
+  render();
+});
 $("#btn-mask").addEventListener("click", () => {
   state.mask = !state.mask;
   document.body.classList.toggle("masked", state.mask);
