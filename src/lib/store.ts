@@ -82,3 +82,100 @@ export function genPassword(platform: string, mode: "derived" | "random" = "deri
   const frag = (h * 7919) % 100000;
   return `${base.slice(0, 2)}!${base.slice(2, 6) || "Acct"}#${String(frag).padStart(5, "0")}_26`;
 }
+
+/* ---- field_history: field-level change log with rollback ----
+ * SSOT red line: every change to a sensitive field or a relation is
+ * recorded with its previous value — never silently overwritten.
+ * The log persists separately (anchor-vault-history-v1). */
+
+export interface HistoryEntry {
+  id: string;
+  itemId: string;
+  ts: number;
+  field: string; // scalar key, "field:<label>" for data fields, "__created"
+  label: string;
+  oldValue: string;
+  newValue: string;
+  secret?: boolean;
+  note?: string;
+}
+
+const HKEY = "anchor-vault-history-v1";
+
+export function loadHistory(): HistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(HKEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as HistoryEntry[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch { /* ignore */ }
+  return [];
+}
+
+export function saveHistory(h: HistoryEntry[]): void {
+  try { localStorage.setItem(HKEY, JSON.stringify(h)); } catch { /* ignore */ }
+}
+
+export function recordHistory(
+  log: HistoryEntry[],
+  itemId: string,
+  changes: Array<Omit<HistoryEntry, "id" | "ts" | "itemId">>,
+  ts = Date.now(),
+): HistoryEntry[] {
+  const added = changes.map((c, i) => ({ ...c, itemId, ts: ts + i, id: `h-${ts.toString(36)}-${i}-${Math.floor(Math.random() * 1296).toString(36)}` }));
+  const next = [...added, ...log];
+  saveHistory(next);
+  return next;
+}
+
+export function historyFor(log: HistoryEntry[], itemId: string): HistoryEntry[] {
+  return log.filter((e) => e.itemId === itemId);
+}
+
+const SCALARS: Array<[keyof VaultItem, string]> = [
+  ["name", "Name"], ["subtitle", "Subtitle"], ["type", "Type"], ["group", "Ownership Group"],
+  ["region", "Region"], ["status", "Status"], ["burn", "Monthly burn"], ["note", "Note"],
+  ["paysWith", "Payment Card"], ["loginEmail", "Login Email"],
+];
+
+/** Field-by-field diff between two versions of one item (pure, tested). */
+export function diffItem(oldI: VaultItem, newI: VaultItem): Array<Omit<HistoryEntry, "id" | "ts" | "itemId">> {
+  const out: Array<Omit<HistoryEntry, "id" | "ts" | "itemId">> = [];
+  for (const [key, label] of SCALARS) {
+    const a = String((oldI[key] as string | number | undefined) ?? "");
+    const b = String((newI[key] as string | number | undefined) ?? "");
+    if (a !== b) out.push({ field: String(key), label, oldValue: a, newValue: b });
+  }
+  const keys = new Set([...oldI.fields.map((f) => f.k), ...newI.fields.map((f) => f.k)]);
+  for (const k of keys) {
+    const a = oldI.fields.find((f) => f.k === k);
+    const b = newI.fields.find((f) => f.k === k);
+    const av = a?.v ?? "", bv = b?.v ?? "";
+    if (av !== bv) out.push({ field: `field:${k}`, label: k, oldValue: av, newValue: bv, secret: !!(a?.secret || b?.secret) });
+  }
+  return out;
+}
+
+/** Restore one history entry's old value onto the item (pure, tested). */
+export function applyRollback(items: VaultItem[], entry: HistoryEntry): VaultItem[] {
+  return items.map((it) => {
+    if (it.id !== entry.itemId) return it;
+    const copy: VaultItem = { ...it, fields: it.fields.map((f) => ({ ...f })) };
+    if (entry.field.startsWith("field:")) {
+      const k = entry.field.slice(6);
+      const f = copy.fields.find((x) => x.k === k);
+      if (f) f.v = entry.oldValue;
+      else if (entry.oldValue) copy.fields.push({ k, v: entry.oldValue, secret: entry.secret });
+    } else if (entry.field === "paysWith" || entry.field === "loginEmail") {
+      if (entry.oldValue) copy[entry.field] = entry.oldValue; else delete copy[entry.field];
+    } else if (entry.field === "burn") {
+      copy.burn = Number(entry.oldValue) || 0;
+    } else if (entry.field === "note") {
+      copy.note = entry.oldValue || undefined;
+    } else if (["name", "subtitle", "type", "group", "region", "status"].includes(entry.field)) {
+      (copy as unknown as Record<string, string>)[entry.field] = entry.oldValue;
+    }
+    return copy;
+  });
+}
