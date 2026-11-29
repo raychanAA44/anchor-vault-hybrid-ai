@@ -6,6 +6,19 @@
  */
 
 export type GroupId = "US" | "JP" | "ME";
+
+/** A user-defined ownership group (SSOT: custom groups are freely created,
+ *  renamed, reordered and deleted; each carries its own consistency-check
+ *  switch). The three below are only the seeded defaults. */
+export interface GroupDef { id: string; name: string; check: boolean }
+export const DEFAULT_GROUPS: GroupDef[] = [
+  { id: "US", name: "US Business", check: true },
+  { id: "JP", name: "Japan Business", check: true },
+  { id: "ME", name: "Personal Core", check: true },
+];
+
+export interface PayCardRef { id: string; role: "primary" | "backup" }
+export interface ApiSet { name: string; body: string }
 export type Status = "ok" | "warn" | "err";
 
 export interface VaultField { k: string; v: string; secret?: boolean }
@@ -18,12 +31,16 @@ export interface VaultItem {
   mask: string;
   subtitle: string;
   code: string;
-  group: GroupId;
+  group: string; // a GroupDef id (user-defined groups allowed)
   region: string;
   status: Status;
   burn: number; // monthly USD, 0 = none
-  paysWith?: string; // card item id (services)
-  loginEmail?: string; // email item id (services)
+  paysWith?: string; // legacy mirror: primary card id (kept in sync with payCards)
+  loginEmail?: string; // legacy mirror: first login email id
+  payCards?: PayCardRef[]; // many-to-many: bound cards with primary/backup roles
+  loginEmails?: string[]; // many-to-many: bound mailboxes
+  phoneIds?: string[]; // many-to-many: bound SIM items
+  apiSets?: ApiSet[]; // multiple API credential sets per service
   fields: VaultField[];
   apiJson?: string;
   note?: string;
@@ -110,6 +127,10 @@ export const ITEMS: VaultItem[] = [
       { k: "Next Charge", v: "2026-12-11" },
     ],
     apiJson: '{\n  "provider": "openai",\n  "base_url": "https://api.openai.com/v1",\n  "api_key": "sk-proj-DEMO9aK4mZ2x"\n}',
+    apiSets: [
+      { name: "Production", body: '{\n  "provider": "openai",\n  "base_url": "https://api.openai.com/v1",\n  "api_key": "sk-proj-DEMO9aK4mZ2x"\n}' },
+      { name: "Dev sandbox", body: '{\n  "provider": "openai",\n  "base_url": "https://api.openai.com/v1",\n  "api_key": "sk-proj-DEMOdev00sandbox"\n}' },
+    ],
     note: "The paying card's ownership group differs from the account's group — rebind to a same-group card",
   },
   {
@@ -128,10 +149,13 @@ export const ITEMS: VaultItem[] = [
     id: "svc-aws", cat: "service", type: "Accounts", name: "AWS · us-east-1", mask: "Service · CL-01",
     subtitle: "Production cloud account · AK/SK inside", code: "AW", group: "US", region: "US-CA", status: "ok", burn: 78,
     paysWith: "card-4829", loginEmail: "mail-ray",
+    payCards: [{ id: "card-4829", role: "primary" }, { id: "card-9910", role: "backup" }],
+    loginEmails: ["mail-ray"], phoneIds: ["sim-8821"],
     fields: [
       { k: "Login Email", v: "rayyy@demo.example" },
       { k: "Password", v: "Aws$Prod9012_East!", secret: true },
       { k: "Plan", v: "Pay as you go (EC2+S3) · ~$78 / mo" },
+      { k: "TOTP Secret", v: "JBSWY3DPEHPK3PXP", secret: true },
     ],
     apiJson: '{\n  "region": "us-east-1",\n  "access_key_id": "AKIADEMOFODNN7EXAMPLE",\n  "secret_access_key": "demoSecret/bPxRfiCYEXAMPLE"\n}',
     note: "Primary production cloud account, bound to a physical phone number and a hardware key",
@@ -174,22 +198,43 @@ export const ITEMS: VaultItem[] = [
 export const itemById = (items: VaultItem[], id?: string) => items.find((i) => i.id === id);
 export const cards = (items: VaultItem[]) => items.filter((i) => i.type === "Bank Card");
 export const emails = (items: VaultItem[]) => items.filter((i) => i.type === "Email");
+export const sims = (items: VaultItem[]) => items.filter((i) => i.type === "SIM Card");
 export const services = (items: VaultItem[]) => items.filter((i) => i.cat === "service");
-export const servicesPaidBy = (items: VaultItem[], cardId: string) => services(items).filter((s) => s.paysWith === cardId);
+
+/* Many-to-many accessors: payCards/loginEmails are the source of truth;
+ * the legacy single-value fields are mirrors of the primary/first entry. */
+export const payCardsOf = (s: VaultItem): PayCardRef[] =>
+  s.payCards ?? (s.paysWith ? [{ id: s.paysWith, role: "primary" as const }] : []);
+export const primaryCardId = (s: VaultItem): string | undefined =>
+  payCardsOf(s).find((p) => p.role === "primary")?.id ?? payCardsOf(s)[0]?.id;
+export const loginEmailsOf = (s: VaultItem): string[] =>
+  s.loginEmails ?? (s.loginEmail ? [s.loginEmail] : []);
+export const phonesOf = (s: VaultItem): string[] => s.phoneIds ?? [];
+
+export const servicesPaidBy = (items: VaultItem[], cardId: string) =>
+  services(items).filter((s) => payCardsOf(s).some((p) => p.id === cardId));
 
 /** Single source of truth for the ownership-issue count shown in the Vault
  *  header and reported by the console /audit SYNTH line: cross-group payment
  *  mismatches + cards paying for 3 or more services. */
-export function ownershipIssueCount(items: VaultItem[]): number {
+export type GroupCheck = (groupId: string) => boolean;
+const ALL_ON: GroupCheck = () => true;
+
+/** Ownership-issue count (Vault header + console /audit share this):
+ *  primary-card cross-group mismatches — counted only when BOTH groups have
+ *  their consistency check switched on — plus overloaded cards. */
+export function ownershipIssueCount(items: VaultItem[], checkOn: GroupCheck = ALL_ON): number {
   let n = 0;
   for (const s of services(items)) {
-    const c = s.paysWith ? itemById(items, s.paysWith) : undefined;
-    if (c && c.group !== s.group) n++;
+    const pid = primaryCardId(s);
+    const c = pid ? itemById(items, pid) : undefined;
+    if (c && c.group !== s.group && checkOn(c.group) && checkOn(s.group)) n++;
   }
   for (const c of cards(items)) if (servicesPaidBy(items, c.id).length >= 3) n++;
   return n;
 }
-export const servicesUsingEmail = (items: VaultItem[], emailId: string) => services(items).filter((s) => s.loginEmail === emailId);
+export const servicesUsingEmail = (items: VaultItem[], emailId: string) =>
+  services(items).filter((s) => loginEmailsOf(s).includes(emailId));
 
 /* ---------------- Registration desk ---------------- */
 
@@ -218,7 +263,9 @@ export interface CollisionReport {
 }
 
 /** Collision counts are computed from the live item store — never hard-coded. */
-export function checkCollision(items: VaultItem[], platform: PlatformPreset, emailId: string, cardId: string): CollisionReport {
+export function checkCollision(items: VaultItem[], platform: PlatformPreset, emailId: string, cardId: string, opts?: { names?: (id: string) => string; checkOn?: GroupCheck }): CollisionReport {
+  const names = opts?.names ?? ((id: string) => GROUPS[id as GroupId] ?? id);
+  const checkOn = opts?.checkOn ?? ALL_ON;
   const email = itemById(items, emailId);
   const card = itemById(items, cardId);
   const platformAccounts = services(items).filter((s) => s.name.startsWith(platform.name.split(" ")[0])).length;
@@ -226,8 +273,8 @@ export function checkCollision(items: VaultItem[], platform: PlatformPreset, ema
   if (platformAccounts > 0) warnings.push(`This platform already has ${platformAccounts} account(s) on file — confirm this is not a duplicate subscription before adding another`);
   if (card && servicesPaidBy(items, cardId).length >= 3) warnings.push(`Card ${card.name} already pays for ${servicesPaidBy(items, cardId).length} services — a long bill; keep ownership and reconciliation tidy`);
   if (email && servicesUsingEmail(items, emailId).length >= 3) warnings.push(`Mailbox ${email.name} already registers ${servicesUsingEmail(items, emailId).length} services — heavily reused`);
-  if (card && card.group !== platform.region) warnings.push(`Ownership note: the selected card belongs to "${GROUPS[card.group]}", while the platform's suggested region is "${GROUPS[platform.region]}" — the same mismatch the overview flags in red`);
-  if (email && email.group !== platform.region && email.group !== "ME") warnings.push(`The mailbox belongs to "${GROUPS[email.group]}", which differs from the platform region "${GROUPS[platform.region]}"`);
+  if (card && card.group !== platform.region && checkOn(card.group) && checkOn(platform.region)) warnings.push(`Ownership note: the selected card belongs to "${names(card.group)}", while the platform's suggested region is "${names(platform.region)}" — the same mismatch the overview flags in red`);
+  if (email && email.group !== platform.region && email.group !== "ME" && checkOn(email.group) && checkOn(platform.region)) warnings.push(`The mailbox belongs to "${names(email.group)}", which differs from the platform region "${names(platform.region)}"`);
   return {
     platformAccounts,
     cardLoad: card ? servicesPaidBy(items, cardId).length : 0,
