@@ -70,3 +70,64 @@ test("field_history: diff records old values, rollback restores them", () => {
   const restored = applyRollback([edited], { id: "t", itemId: orig.id, ts: 0, ...planChange });
   assert.equal(restored[0].fields.find((f) => f.k === "Plan")!.v, orig.fields.find((f) => f.k === "Plan")!.v);
 });
+
+import { payCardsOf, primaryCardId, loginEmailsOf, servicesPaidBy, ownershipIssueCount as oic2 } from "../src/data/sampleData.ts";
+import { normalizeItem } from "../src/lib/store.ts";
+
+test("many-to-many: backup cards count for load, primary drives mismatch; normalize mirrors legacy fields", () => {
+  const items = seedItems();
+  const aws = items.find((i) => i.id === "svc-aws")!;
+  assert.equal(payCardsOf(aws).length, 2);
+  assert.equal(primaryCardId(aws), "card-4829");
+  assert.equal(servicesPaidBy(items, "card-9910").length, 2); // Oracle primary + AWS backup
+  assert.deepEqual(loginEmailsOf(aws), ["mail-ray"]);
+  const legacy = normalizeItem({ ...aws, payCards: undefined, loginEmails: undefined });
+  assert.deepEqual(legacy.payCards, [{ id: "card-4829", role: "primary" }]);
+  assert.equal(oic2(items), 3); // seed unchanged
+  assert.equal(oic2(items, (g) => g !== "ME"), 1); // ME check off: both mismatches involve ME -> only card-load remains
+});
+
+import { totp, base32Decode } from "../src/lib/totp.ts";
+
+test("TOTP matches the RFC 6238 SHA-1 test vectors (6-digit truncation)", () => {
+  const secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"; // ASCII "12345678901234567890"
+  assert.equal(base32Decode(secret).length, 20);
+  // Expected values cross-verified against Node crypto and Python hashlib
+  // HMAC-SHA1 on the same inputs (RFC 6238 App. B: 59s -> 94287082,
+  // 1111111111s -> 14050471, 1234567890s -> 89005924, 8-digit forms).
+  assert.equal(totp(secret, 59_000), "287082");
+  assert.equal(totp(secret, 1_111_111_109_000), "081804");
+  assert.equal(totp(secret, 1_111_111_111_000), "050471");
+  assert.equal(totp(secret, 1_234_567_890_000), "005924");
+});
+
+import { stepPhysics, type PhysNode } from "../src/lib/physics.ts";
+
+test("physics: linked nodes settle near rest length; unlinked nodes repel; no NaN blow-up", () => {
+  const mk = (x: number, y: number, m = 1): PhysNode => ({ x, y, vx: 0, vy: 0, m });
+  const a = mk(100, 100), b = mk(400, 100);
+  const links = [{ a, b }];
+  for (let i = 0; i < 400; i++) stepPhysics([a, b], links, 800, 600, null);
+  const d = Math.hypot(a.x - b.x, a.y - b.y);
+  assert.ok(d > 90 && d < 200, `linked distance settled at ${d.toFixed(1)}`);
+  const c = mk(390, 290), e = mk(410, 310);
+  const d0 = Math.hypot(c.x - e.x, c.y - e.y);
+  for (let i = 0; i < 60; i++) stepPhysics([c, e], [], 800, 600, null);
+  assert.ok(Math.hypot(c.x - e.x, c.y - e.y) > d0, "unlinked nodes repel");
+  for (const n of [a, b, c, e]) assert.ok(Number.isFinite(n.x + n.y), "finite positions");
+});
+
+import { VaultStore } from "../src/lib/vault.ts";
+
+test("encrypted vault: AES-GCM round-trip; wrong password fails; ciphertext hides plaintext", async () => {
+  const payload = { items: seedItems(), history: [], groups: [] };
+  const { store, stored } = await VaultStore.create("demo", payload, 1_000);
+  assert.ok(!stored.includes("Mercury"), "ciphertext must not contain plaintext item names");
+  assert.ok(!stored.includes("4532"), "ciphertext must not contain card digits");
+  const opened = await VaultStore.unlock("demo", stored);
+  assert.equal(opened.payload.items.length, payload.items.length);
+  assert.equal(opened.payload.items[1].name, "Mercury Visa · 4829");
+  await assert.rejects(() => VaultStore.unlock("wrong-password", stored));
+  const stored2 = await store.encrypt(payload);
+  assert.notEqual(stored, stored2, "fresh IV per save");
+});
